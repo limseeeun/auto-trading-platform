@@ -70,6 +70,34 @@
   color-scheme: dark;
 }
 
+:root[data-theme='light'] {
+  --bg: #f4f6fa;
+  --header-bg: rgba(255, 255, 255, 0.96);
+  --card: #ffffff;
+  --card-2: #f6f8fb;
+  --card-3: #edf1f7;
+  --line-soft: #edf0f4;
+  --line: #dfe4ec;
+  --line-strong: #c8d0dc;
+  --text: #172033;
+  --text-sub: #4e5d73;
+  --muted: #718096;
+  --up: #df3f49;
+  --down: #3677dc;
+  --up-soft: rgba(223, 63, 73, 0.09);
+  --down-soft: rgba(54, 119, 220, 0.09);
+  --accent: #6857e8;
+  --accent-text: #5848ce;
+  --accent-soft: rgba(104, 87, 232, 0.10);
+  --accent-deep: #edeaff;
+  --ok: #159957;
+  --warn: #c87900;
+  --gold: #d78a00;
+  --ok-soft: rgba(21, 153, 87, 0.09);
+  --warn-soft: rgba(200, 121, 0, 0.10);
+  color-scheme: light;
+}
+
 * { box-sizing: border-box; }
 body {
   margin: 0;
@@ -78,6 +106,7 @@ body {
   font-family: var(--font);
   -webkit-font-smoothing: antialiased;
   font-size: 14px;
+  transition: background-color var(--dur) var(--ease), color var(--dur) var(--ease);
 }
 h1, h2 { margin: 0; }
 small { font-size: 0.8em; }
@@ -95,6 +124,7 @@ small { font-size: 0.8em; }
   display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
   padding: 14px 20px; border-bottom: 1px solid var(--line); background: var(--header-bg);
   position: sticky; top: 0; z-index: 10;
+  backdrop-filter: blur(14px);
 }
 .brand { display: flex; align-items: center; gap: 12px; }
 .brand h1 { font-size: 18px; }
@@ -131,6 +161,7 @@ small { font-size: 0.8em; }
 /* ---------- 버튼·폼 ---------- */
 .btn { border: 1px solid var(--line); background: var(--card-2); color: var(--text); padding: 6px 12px; border-radius: 8px; cursor: pointer; font: inherit; }
 .btn:hover { border-color: #3a4352; }
+.theme-toggle { min-width: 116px; }
 .btn-on { border-color: var(--accent); color: #fff; background: var(--accent-deep); }
 .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
 .btn-ghost { background: transparent; font-size: 12px; padding: 4px 10px; }
@@ -472,6 +503,7 @@ input:focus, select:focus { outline: none; border-color: var(--accent); }
 }
 
 .login-page { min-height: 100vh; display: flex; align-items: center; justify-content: center; gap: 48px; padding: 24px 16px; flex-wrap: wrap; }
+.login-theme-toggle { position: fixed; top: 18px; right: 20px; z-index: 2; background: var(--card); }
 .login-intro { max-width: 420px; }
 .login-intro h1 { font-size: 24px; }
 .feature-list { list-style: none; padding: 0; margin: 24px 0 0; display: flex; flex-direction: column; gap: 14px; }
@@ -485,6 +517,55 @@ input:focus, select:focus { outline: none; border-color: var(--accent); }
 .login-card .btn-primary { padding: 10px; margin-top: 4px; }
 .user-chip { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; padding: 4px 4px 4px 10px; border: 1px solid var(--line); border-radius: var(--radius-pill); }
 .user-chip .icon-btn { font-size: 12px; }
+
+/* ---------- 밝은 화면 ---------- */
+:root[data-theme='light'] .header { box-shadow: 0 1px 12px rgba(32, 43, 64, .06); }
+:root[data-theme='light'] .card,
+:root[data-theme='light'] .unit,
+:root[data-theme='light'] .lesson-card,
+:root[data-theme='light'] .lesson-end,
+:root[data-theme='light'] .tm-setup,
+:root[data-theme='light'] .tm-bar,
+:root[data-theme='light'] .tm-result { box-shadow: 0 4px 18px rgba(38, 51, 77, .045); }
+:root[data-theme='light'] .btn:hover { border-color: #aeb8c7; background: var(--card-3); }
+:root[data-theme='light'] .btn-primary:hover,
+:root[data-theme='light'] .tabs button.on:hover,
+:root[data-theme='light'] .seg button.on:hover { color: #fff; background: #5948d4; }
+:root[data-theme='light'] .btn-on { color: var(--accent-text); }
+:root[data-theme='light'] .table tr.active,
+:root[data-theme='light'] .option.is-sel,
+:root[data-theme='light'] .chip-btn.on { background: var(--accent-soft); }
+:root[data-theme='light'] .chart-tooltip { color: var(--text); background: #fff; border-color: var(--line); box-shadow: 0 8px 24px rgba(38, 51, 77, .12); }
+:root[data-theme='light'] .method { color: var(--text-sub); background: #e8edf4; }
+:root[data-theme='light'] .rank-bar { background: #e6ebf2; }
+:root[data-theme='light'] .event-detail { background: #f8f9fc; }
+:root[data-theme='light'] .easy-strategy-card { background: #fff; }
+:root[data-theme='light'] .easy-help-panel,
+:root[data-theme='light'] .beginner-guide,
+:root[data-theme='light'] .explain-panel { background: linear-gradient(160deg, #f2f0ff 0%, #ffffff 70%); border-color: #d7d1ff; box-shadow: 0 12px 32px rgba(85, 70, 170, .08); }
+:root[data-theme='light'] .easy-help-box,
+:root[data-theme='light'] .easy-help-caution,
+:root[data-theme='light'] .guide-block { background: rgba(255, 255, 255, .72); border-color: var(--line); }
+:root[data-theme='light'] .easy-help-box b,
+:root[data-theme='light'] .easy-help-caution b,
+:root[data-theme='light'] .guide-definitions strong,
+:root[data-theme='light'] .guide-block b,
+:root[data-theme='light'] .guide-howto b { color: var(--text); }
+:root[data-theme='light'] .easy-confirm { background: linear-gradient(110deg, #eef3fb, #f1efff); border-color: #d8d2ff; }
+:root[data-theme='light'] .easy-kicker,
+:root[data-theme='light'] .easy-message.ok,
+:root[data-theme='light'] .guide-pin-state.locked { color: #137b48; }
+:root[data-theme='light'] .easy-term:hover,
+:root[data-theme='light'] .easy-term:focus-visible { color: var(--accent-text); }
+:root[data-theme='light'] .guide-term-list button { background: rgba(255, 255, 255, .76); }
+:root[data-theme='light'] .guide-definitions > div,
+:root[data-theme='light'] .guide-howto { border-color: var(--line); }
+:root[data-theme='light'] .disclosure-preview-button { background: #edf1f7; }
+:root[data-theme='light'] .disclosure-modal-close { background: #fff; color: var(--text); }
+:root[data-theme='light'] .recharts-cartesian-grid line { stroke: #e6eaf0; }
+:root[data-theme='light'] .recharts-cartesian-axis line,
+:root[data-theme='light'] .recharts-cartesian-axis-tick line { stroke: #cbd3df; }
+:root[data-theme='light'] .recharts-cartesian-axis-tick-value { fill: #65748a; }
 
 /* 타임머신 종목 검색 */
 .symbol-search { position: relative; }

@@ -6,6 +6,16 @@ const UP = '#f2555a'
 const day = (t) => (typeof t === 'string' ? t : t && `${t.year}-${String(t.month).padStart(2, '0')}-${String(t.day).padStart(2, '0')}`)
 const DOWN = '#4c8ff5'
 
+function applyTheme(c, theme = document.documentElement.dataset.theme) {
+  const light = theme === 'light'
+  c.applyOptions({
+    layout: { background: { color: 'transparent' }, textColor: light ? '#65748a' : '#8b95a5', fontSize: 11 },
+    grid: { vertLines: { color: light ? '#e6eaf0' : '#1f252f' }, horzLines: { color: light ? '#e6eaf0' : '#1f252f' } },
+    rightPriceScale: { borderColor: light ? '#cbd3df' : '#262d39' },
+    timeScale: { borderColor: light ? '#cbd3df' : '#262d39' },
+  })
+}
+
 // 일봉 차트 (TradingView lightweight-charts): TradingView와 같은 조작
 //   마우스 휠 → 시간축 확대·축소, 끌기 → 좌우 이동, 가격축 끌기 → 세로로 늘이기·줄이기,
 //   시간축 끌기 → 가로로 늘이기·줄이기, 더블클릭 → 처음 보기(고른 기간)로 되돌리기
@@ -28,6 +38,9 @@ export default function TvChart({ bars, kind, days, height = 260 }) {
       localization: { locale: 'ko-KR', priceFormatter: (p) => fmtNum(Math.round(p)) },
     })
     chart.current = c
+    applyTheme(c)
+    const onTheme = (event) => applyTheme(c, event.detail)
+    window.addEventListener('theme:change', onTheme)
     const onMove = (param) => {
       const s = series.current.main
       const d = s && param.seriesData?.get(s)
@@ -36,6 +49,7 @@ export default function TvChart({ bars, kind, days, height = 260 }) {
     c.subscribeCrosshairMove(onMove)
     return () => {
       c.unsubscribeCrosshairMove(onMove)
+      window.removeEventListener('theme:change', onTheme)
       c.remove()
       chart.current = null
       series.current = {}

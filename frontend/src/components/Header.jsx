@@ -1,11 +1,11 @@
-import { LogOut, User, Volume2, VolumeX } from 'lucide-react'
+import { LogOut, Moon, Sun, User, Volume2, VolumeX } from 'lucide-react'
 import { api, auth } from '../api.js'
 import { usePolling } from '../hooks.js'
 import { PAGE_INFO, PAGES } from '../navigation.js'
 
 const LABEL = { kafka: 'Kafka', redis: 'Redis', postgres: 'DB', vault: 'Vault', ai: 'AI' }
 
-export default function Header({ voice, onToggleVoice, wsConnected, page, onPage, username }) {
+export default function Header({ voice, onToggleVoice, wsConnected, page, onPage, username, theme, onToggleTheme }) {
   const { data } = usePolling(api.health, 5000)
   const deps = data?.deps ?? {}
   const current = PAGE_INFO[page] ?? PAGE_INFO.education
@@ -46,6 +46,15 @@ export default function Header({ voice, onToggleVoice, wsConnected, page, onPage
         <button className={`btn ${voice ? 'btn-on' : ''}`} onClick={onToggleVoice}>
           {voice ? <Volume2 size={16} aria-hidden /> : <VolumeX size={16} aria-hidden />}
           {voice ? '음성 알림 켜짐' : '음성 알림 꺼짐'}
+        </button>
+        <button
+          className="btn theme-toggle"
+          onClick={onToggleTheme}
+          aria-label={`${theme === 'dark' ? '라이트' : '다크'} 모드로 변경`}
+          title={`${theme === 'dark' ? '밝은' : '어두운'} 화면으로 변경`}
+        >
+          {theme === 'dark' ? <Sun size={16} aria-hidden /> : <Moon size={16} aria-hidden />}
+          {theme === 'dark' ? '라이트 모드' : '다크 모드'}
         </button>
         <span className="user-chip" title="로그인한 계정">
           <User size={14} aria-hidden /> {username}

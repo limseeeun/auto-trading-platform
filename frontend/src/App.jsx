@@ -19,6 +19,7 @@ function speak(text) {
 
 export default function App() {
   const [user, setUser] = useState(auth.get())
+  const [theme, setTheme] = useState(() => localStorage.getItem('atp-theme') || 'dark')
 
   useEffect(() => {
     const onChange = (e) => setUser(e.detail)
@@ -26,12 +27,26 @@ export default function App() {
     return () => window.removeEventListener('auth:change', onChange)
   }, [])
 
-  if (!user) return <LoginScreen />
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme
+    document.documentElement.style.colorScheme = theme
+    localStorage.setItem('atp-theme', theme)
+    window.dispatchEvent(new CustomEvent('theme:change', { detail: theme }))
+  }, [theme])
+
+  if (!user) {
+    return (
+      <LoginScreen
+        theme={theme}
+        onToggleTheme={() => setTheme((current) => (current === 'dark' ? 'light' : 'dark'))}
+      />
+    )
+  }
   // key: 다른 계정으로 바꾸면 화면 상태·WebSocket을 새로 시작
-  return <Dashboard key={user.username} username={user.username} />
+  return <Dashboard key={user.username} username={user.username} theme={theme} onTheme={setTheme} />
 }
 
-function Dashboard({ username }) {
+function Dashboard({ username, theme, onTheme }) {
   const [page, setPage] = useState('education')
   const [voice, setVoice] = useState(false)
   const [alerts, setAlerts] = useState([])
@@ -57,7 +72,16 @@ function Dashboard({ username }) {
 
   return (
     <div className="app">
-      <Header voice={voice} onToggleVoice={() => setVoice((v) => !v)} wsConnected={wsConnected} page={page} onPage={setPage} username={username} />
+      <Header
+        voice={voice}
+        onToggleVoice={() => setVoice((v) => !v)}
+        wsConnected={wsConnected}
+        page={page}
+        onPage={setPage}
+        username={username}
+        theme={theme}
+        onToggleTheme={() => onTheme((current) => (current === 'dark' ? 'light' : 'dark'))}
+      />
       {page === 'education' ? (
         <main className="tm-main">
           <EducationPage onNavigate={setPage} />

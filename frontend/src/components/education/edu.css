@@ -328,6 +328,16 @@ fieldset.plain { border: none; padding: 0; margin: 0; min-width: 0; }
 .practice-grid [data-explain]:hover .term, .practice-grid .term:hover { color: var(--accent-text); }
 .practice-grid [data-explain] { cursor: help; }
 .explain-panel { border: 1px solid rgba(124, 108, 242, 0.34); border-radius: 12px; background: linear-gradient(160deg, #20213e 0%, #171c29 70%); }
+
+:root[data-theme='light'] .node-circle,
+:root[data-theme='light'] .option,
+:root[data-theme='light'] .ox-btn { box-shadow: 0 3px 0 #d7dce5; }
+:root[data-theme='light'] .feedback.ok { background: #eaf8f0; border-color: #a8ddbf; }
+:root[data-theme='light'] .feedback.bad { background: #fff0f1; border-color: #efb8bb; }
+:root[data-theme='light'] .feedback.neutral { background: #f0edff; border-color: #c6bff5; }
+:root[data-theme='light'] .toast { background: #fff8df; color: #8a5a00; }
+:root[data-theme='light'] .graduate { background: linear-gradient(135deg, #efecff, #eaf7f0); }
+:root[data-theme='light'] .star { color: #a2acba; }
 .explain-panel > summary { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 12px; cursor: pointer; list-style: none; font-weight: 700; }
 .explain-panel > summary::-webkit-details-marker { display: none; }
 .explain-panel > summary small { font-weight: 400; font-size: 11px; }
