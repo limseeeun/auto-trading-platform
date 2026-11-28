@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Bot, History, ShieldAlert } from 'lucide-react'
+import { Bot, History, Moon, ShieldAlert, Sun } from 'lucide-react'
 import { api, auth } from '../api.js'
 
 const FEATURES = [
@@ -19,7 +19,7 @@ function parseError(msg) {
   }
 }
 
-export default function LoginScreen() {
+export default function LoginScreen({ theme, onToggleTheme }) {
   const [mode, setMode] = useState('login')
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
@@ -42,6 +42,10 @@ export default function LoginScreen() {
 
   return (
     <div className="login-page">
+      <button className="btn theme-toggle login-theme-toggle" onClick={onToggleTheme} type="button">
+        {theme === 'dark' ? <Sun size={16} aria-hidden /> : <Moon size={16} aria-hidden />}
+        {theme === 'dark' ? '라이트 모드' : '다크 모드'}
+      </button>
       <div className="login-intro">
         <div className="brand">
           <span className="logo">◆</span>
