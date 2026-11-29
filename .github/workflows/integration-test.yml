@@ -12,6 +12,11 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: 전체 컨테이너 실행
+        # 평소엔 가상 시세 이상 비율이 낮아(0.001) 경보가 드물다. 아래 이상탐지 확인 단계가 2분 30초 안에
+        # 경보를 받을 수 있도록 CI에서만 비율을 올린다 (시뮬레이션 20회 모두 46초 안에 첫 경보)
+        env:
+          MOCK_ANOMALY_RATE: "0.05"
+          MOCK_PATTERN_RATE: "0.005"
         run: docker compose up -d --build
 
       - name: 컨테이너 간 통신 확인 (backend → kafka, redis, postgres, vault, ai)

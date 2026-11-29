@@ -46,6 +46,8 @@ services:
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
       REDIS_URL: redis://redis:6379/0       # 실시간 구독 종목·종목 목록 공유
       MARKET_SOURCE: ${MARKET_SOURCE:-mock}
+      MOCK_ANOMALY_RATE: ${MOCK_ANOMALY_RATE:-0.001}   # 가상 시세 이상 비율 (시연·CI에서만 높게)
+      MOCK_PATTERN_RATE: ${MOCK_PATTERN_RATE:-0.0002}
     env_file:
       - path: .env
         required: false
