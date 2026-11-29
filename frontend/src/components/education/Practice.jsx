@@ -9,12 +9,14 @@ import { missions } from './engine.js'
 import StockBrowser from './practice/StockBrowser.jsx'
 import StockDetail from './practice/StockDetail.jsx'
 import TradeBox from './practice/TradeBox.jsx'
+import PortfolioAnalysis from './practice/PortfolioAnalysis.jsx'
 
 // 가상계좌 모의투자: 종목을 골라 호가창을 보며 지정가·시장가 주문, 같은 화면에서 자동매매 전략 등록
 // symbols: 실시간 시세를 받는 종목 (자동매매 전략은 이 종목들에서만 돈다)
 // alerts·anomalies: 실시간 알림(자동매매 체결 등)과 AI 이상거래 탐지 결과 (App에서 받아 옴)
 export default function Practice({ onBadge, symbols = [], alerts = [], anomalies = [] }) {
   const [account, setAccount] = useState(null)
+  const [portfolio, setPortfolio] = useState(null)
   const [status, setStatus] = useState(null)
   const [symbol, setSymbol] = useState('005930')
   const [watch, setWatch] = useState({ items: [] })
@@ -55,11 +57,13 @@ export default function Practice({ onBadge, symbols = [], alerts = [], anomalies
 
   const [loadError, setLoadError] = useState(null)
   const load = useCallback(
-    () =>
-      api
-        .eduAccount()
-        .then((a) => (applyAccount(a), setLoadError(null)))
-        .catch((e) => setLoadError(e.message)),
+    () => api.eduAccount()
+      .then((a) => {
+        applyAccount(a)
+        setLoadError(null)
+        api.eduPortfolio().then(setPortfolio).catch(() => {})
+      })
+      .catch((e) => setLoadError(e.message)),
     [applyAccount],
   )
   const loadWatch = useCallback(() => api.eduWatchlist().then((items) => setWatch({ items })).catch(() => {}), [])
@@ -221,6 +225,8 @@ export default function Practice({ onBadge, symbols = [], alerts = [], anomalies
           <button className="btn btn-ghost" onClick={reset}>초기화</button>
         </div>
       </section>
+
+      <PortfolioAnalysis data={portfolio} />
 
       <div className="practice-grid" {...explain.handlers}>
         <StockBrowser selected={symbol} onSelect={select} watch={watch} onToggleWatch={toggleWatch} source={status?.source} />

@@ -90,6 +90,21 @@ def test_account_orders(sqlite_db):
         assert snap["cash"] == account.INITIAL_CASH and snap["trades"] == []
 
 
+def test_portfolio_analysis_weights_and_concentration(sqlite_db):
+    with db.new_session() as s:
+        empty = account.portfolio_analysis(account.snapshot(s, 1, {}))
+        assert empty["concentration"]["level"] == "neutral"
+        account.place_order(s, 1, "005930", "buy", 100, 70000)
+        snap = account.snapshot(s, 1, {"005930": {"name": "삼성전자", "price": 75000}})
+        result = account.portfolio_analysis(snap, {"005930": {"sector": "전기·전자"}})
+        assert result["position_count"] == 1 and result["sector_count"] == 1
+        # 매수 수수료와 50만 원 평가이익이 반영된 현재 총자산 대비 비중
+        assert result["stocks"][0]["weight_pct"] == pytest.approx(71.44, abs=0.1)
+        assert result["sectors"][0]["sector"] == "전기·전자"
+        assert result["unrealized_pnl"] == 500000
+        assert result["concentration"]["level"] == "danger"
+
+
 def test_realized_pnl_includes_both_fees(sqlite_db):
     """사자마자 같은 가격에 팔면 실현손익은 매수·매도 수수료만큼 손해이고, 현금 감소액과 같아야 한다"""
     with db.new_session() as s:
@@ -183,6 +198,10 @@ def test_edu_api(client, fake_redis):
     assert position["quantity"] == 10 and res["badges"] == ["first_trade"]
     assert res["price"] == 79600 and res["price_source"] == "public_data"
     assert position["price_source"] == "public_data" and position["price_date"] == "2024-01-02"
+    portfolio = client.get("/edu/account/portfolio").json()
+    assert portfolio["position_count"] == 1
+    assert portfolio["stocks"][0]["symbol"] == "005930"
+    assert portfolio["sectors"][0]["sector"] == "전기·전자"
     bad = client.post("/edu/account/orders", json={"symbol": "005930", "side": "sell", "quantity": 99})
     assert bad.status_code == 422 and "보유 수량" in bad.json()["detail"]
     assert client.post("/edu/account/reset").json()["positions"] == []

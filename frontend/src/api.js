@@ -79,6 +79,7 @@ export const api = {
   eduComplete: (lessonId, correct, total) =>
     request(`/edu/lessons/${lessonId}/complete`, { method: 'POST', body: JSON.stringify({ correct, total }) }),
   eduAccount: () => request('/edu/account'),
+  eduPortfolio: () => request('/edu/account/portfolio'),
   eduTrades: (filters = {}) => request(`/edu/account/trades${queryString(filters)}`),
   eduTradesCsv: (filters = {}) => download(`/edu/account/trades/export.csv${queryString(filters)}`),
   // opts: { order_type: 'market' | 'limit', price } (지정가는 price 필수)

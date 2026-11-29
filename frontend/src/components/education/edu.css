@@ -380,6 +380,36 @@ fieldset.plain { border: none; padding: 0; margin: 0; min-width: 0; }
 .price-alert-list span { display: inline-flex; gap: 5px; align-items: center; padding: 4px 8px; border-radius: var(--radius-pill); background: var(--accent-soft); font-size: 12px; }
 .price-alert-list button { border: 0; background: transparent; color: var(--muted); cursor: pointer; font-size: 16px; line-height: 1; }
 
+/* 포트폴리오 분석 */
+.portfolio-analysis { margin-top: 14px; }
+.portfolio-analysis .card-head h2, .portfolio-analysis .card-head p { margin: 0; }
+.portfolio-risk { padding: 4px 9px; border-radius: var(--radius-pill); font-size: 12px; font-weight: 800; }
+.portfolio-risk.good { color: var(--up); background: var(--up-soft); }
+.portfolio-risk.caution { color: var(--gold); background: rgba(255, 184, 77, 0.12); }
+.portfolio-risk.danger { color: var(--down); background: var(--down-soft); }
+.portfolio-risk.neutral { color: var(--muted); background: var(--card-2); }
+.portfolio-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.portfolio-summary > div { padding: 10px; border-radius: 9px; background: var(--card-2); }
+.portfolio-summary span { display: block; margin-bottom: 4px; color: var(--muted); font-size: 11px; }
+.portfolio-summary b { font-size: 16px; }
+.portfolio-advice { margin: 10px 0; padding: 9px 11px; border-radius: 9px; background: var(--card-2); font-size: 13px; }
+.portfolio-advice.caution { border-left: 3px solid var(--gold); }
+.portfolio-advice.danger { border-left: 3px solid var(--down); }
+.portfolio-advice.good { border-left: 3px solid var(--up); }
+.portfolio-advice.neutral { border-left: 3px solid var(--muted); }
+.portfolio-columns { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.portfolio-columns h3 { margin: 4px 0 8px; font-size: 14px; }
+.portfolio-rows { display: flex; flex-direction: column; gap: 9px; }
+.portfolio-row > div:first-child { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; }
+.portfolio-row small { display: block; margin-top: 3px; text-align: right; }
+.portfolio-track { height: 7px; margin-top: 4px; overflow: hidden; border-radius: var(--radius-pill); background: var(--line); }
+.portfolio-track i { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
+.empty.compact { padding: 16px 8px; }
+@media (max-width: 700px) {
+  .portfolio-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .portfolio-columns { grid-template-columns: 1fr; }
+}
+
 /* ---------- 용어 설명 (주문 영역) ---------- */
 .practice-grid .term { border-bottom: 1px dashed #8d80f7; cursor: help; }
 .practice-grid [data-explain]:hover .term, .practice-grid .term:hover { color: var(--accent-text); }
