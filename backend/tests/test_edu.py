@@ -11,6 +11,7 @@ from app.history.public_data import PublicStockClient
 from app.main import app
 from app.market.cache import save_tick
 from app.market.sources import make_tick
+from app.price_alerts import service as price_alert_service
 from tests.conftest import login
 
 
@@ -185,6 +186,28 @@ def test_edu_api(client, fake_redis):
     bad = client.post("/edu/account/orders", json={"symbol": "005930", "side": "sell", "quantity": 99})
     assert bad.status_code == 422 and "보유 수량" in bad.json()["detail"]
     assert client.post("/edu/account/reset").json()["positions"] == []
+
+
+def test_price_alert_api_and_one_time_trigger(client):
+    assert client.get("/price-alerts").status_code == 401
+    login(client)
+    created = client.post(
+        "/price-alerts",
+        json={"symbol": "005930", "name": "삼성전자", "direction": "above", "target_price": 80000},
+    )
+    assert created.status_code == 201
+    alert_id = created.json()["id"]
+    assert client.get("/price-alerts?symbol=005930&active=true").json()[0]["id"] == alert_id
+
+    with db.new_session() as s:
+        assert price_alert_service.check_tick(s, {"symbol": "005930", "price": 79900}) == []
+        (event,) = price_alert_service.check_tick(s, {"symbol": "005930", "price": 80100})
+        assert event["type"] == "price_alert" and event["user_id"] == 1
+        assert "80,000원 이상" in event["message"]
+        assert price_alert_service.check_tick(s, {"symbol": "005930", "price": 90000}) == []
+
+    assert client.get("/price-alerts?symbol=005930&active=true").json() == []
+    assert client.delete(f"/price-alerts/{alert_id}").status_code == 204
 
 
 def test_trade_history_filters_and_csv(client):

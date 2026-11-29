@@ -18,8 +18,8 @@ SessionDep = Annotated[Session, Depends(get_session)]
 
 
 def visible_to(alert: dict, user: dict | None) -> bool:
-    """주문 알림은 전략 주인만, 나머지(이상거래)는 모두에게"""
-    if alert.get("type") != "order":
+    """주문·가격 알림은 해당 사용자만, 이상거래는 모두에게."""
+    if alert.get("type") not in {"order", "price_alert"}:
         return True
     return user is not None and alert.get("user_id") == user["id"]
 

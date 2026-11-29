@@ -104,6 +104,7 @@ describe('speechText', () => {
     expect(speechText({ type: 'order', message: '[RSI] 삼성전자 10주 매수 @ 70,000원' })).toBe('삼성전자 10주 매수 주문 체결')
     expect(speechText({ type: 'anomaly', name: '카카오' })).toBe('카카오 이상거래 감지')
     expect(speechText({ type: 'anomaly', name: '카카오', level_label: '경고' })).toBe('카카오 이상거래 경고 감지')
+    expect(speechText({ type: 'price_alert', message: '삼성전자가 목표가에 도달했어요' })).toBe('삼성전자가 목표가에 도달했어요')
   })
 
   it('주문 상태(접수·거부)에 맞게 읽는다', () => {

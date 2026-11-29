@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { api } from '../../../api.js'
 import { fmtNum, fmtPct, pctClass } from '../../../format.js'
 import { RANGES, periodChange } from './trade.js'
+import PriceAlertBox from './PriceAlertBox.jsx'
 import TvChart from './TvChart.jsx'
 
 const CHART_KEY = 'chartKind' // 선/캔들 선택을 이 브라우저에 기억
@@ -129,6 +130,8 @@ export default function StockDetail({ symbol, info, watched, onToggleWatch, sour
           <p className="muted fundamentals-note">PER·PBR은 한국투자 기본정보가 연결된 경우에만 표시돼요.</p>
         )}
       </div>
+
+      <PriceAlertBox symbol={symbol} name={info.name} price={price} />
 
       <div className="card-head chart-head">
         <span className="muted small">

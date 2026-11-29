@@ -102,6 +102,9 @@ export const api = {
   },
   stock: (code) => request(`/stocks/${code}`),
   stockFundamentals: (code) => request(`/stocks/${code}/fundamentals`),
+  priceAlerts: (symbol, active = true) => request(`/price-alerts?symbol=${encodeURIComponent(symbol)}&active=${active}`),
+  createPriceAlert: (body) => request('/price-alerts', { method: 'POST', body: JSON.stringify(body) }),
+  deletePriceAlert: (id) => request(`/price-alerts/${id}`, { method: 'DELETE' }),
   stockDaily: (code, limit = 120) => request(`/stocks/${code}/daily?limit=${limit}`),
   history: (symbol, start, end) => request(`/history/${symbol}?start=${start}&end=${end}`),
   historyEvents: (symbol, start, end) => {

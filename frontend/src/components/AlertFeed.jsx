@@ -1,4 +1,4 @@
-import { CircleDollarSign, TriangleAlert } from 'lucide-react'
+import { BellRing, CircleDollarSign, TriangleAlert } from 'lucide-react'
 import { anomalyLevel, fmtTime } from '../format.js'
 
 export default function AlertFeed({ alerts, beginner = false }) {
@@ -15,7 +15,7 @@ export default function AlertFeed({ alerts, beginner = false }) {
           {alerts.map((a, i) => (
             <div key={i} className={`feed-item ${a.type} ${a.type === 'anomaly' ? anomalyLevel(a.level).key : ''}`}>
               <span className="feed-icon">
-                {a.type === 'order' ? <CircleDollarSign size={16} aria-hidden /> : <TriangleAlert size={16} aria-hidden />}
+                {a.type === 'order' ? <CircleDollarSign size={16} aria-hidden /> : a.type === 'price_alert' ? <BellRing size={16} aria-hidden /> : <TriangleAlert size={16} aria-hidden />}
               </span>
               <span className="feed-msg">{a.message}</span>
               <span className="muted num">{fmtTime(a.timestamp)}</span>

@@ -153,6 +153,7 @@ export function speechText(alert) {
     return `${kiwoom ? '키움 ' : ''}${head} ${label}`
   }
   if (alert.type === 'anomaly') return `${alert.name} 이상거래 ${alert.level_label ?? ''} 감지`.replace('  ', ' ')
+  if (alert.type === 'price_alert') return alert.message
   return alert.message ?? ''
 }
 
