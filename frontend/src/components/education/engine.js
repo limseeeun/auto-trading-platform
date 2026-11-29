@@ -80,3 +80,16 @@ export function matchStrategy(target, built) {
   if (JSON.stringify(want) !== JSON.stringify(got)) problems.push('조건')
   return { ok: problems.length === 0, problems }
 }
+
+// 학습 경로: 지금 배울 차례인 단계 (열려 있고 아직 안 끝낸 레슨이 있는 첫 단계, 다 끝냈으면 마지막 단계)
+export function currentUnitIndex(units) {
+  const i = units.findIndex((u) => u.lessons.some((l) => l.unlocked && !l.stars))
+  return i >= 0 ? i : Math.max(0, units.length - 1)
+}
+
+// 단계 상태: done(모두 완료) | current(진행 중) | open(열림) | locked(잠김)
+export function unitState(unit) {
+  if (unit.lessons.every((l) => l.stars)) return 'done'
+  if (!unit.lessons[0].unlocked) return 'locked'
+  return unit.lessons.some((l) => l.stars) ? 'current' : 'open'
+}

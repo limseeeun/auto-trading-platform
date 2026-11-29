@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { LESSONS } from './content/index.js'
-import { answer, checkInput, checkSlider, gradedCount, matchStrategy, missions, next, parseBold, rewardRisk, start } from './engine.js'
+import { answer, checkInput, checkSlider, currentUnitIndex, gradedCount, matchStrategy, missions, next, parseBold, rewardRisk, start, unitState } from './engine.js'
 import { targets } from './indicators.js'
 
 describe('레슨 진행', () => {
@@ -101,5 +101,21 @@ describe('전략 만들기 채점', () => {
   it('틀린 부분을 알려줌', () => {
     const built = { symbol: '005930', side: 'buy', quantity: 10, cooldown_sec: 60, conditions: [target.conditions[0]] }
     expect(matchStrategy(target, built).problems).toEqual(['종목', '수량', '조건'])
+  })
+})
+
+describe('학습 경로 가로 넘기기', () => {
+  const unit = (...ls) => ({ lessons: ls.map(([unlocked, stars]) => ({ unlocked, stars })) })
+  it('지금 배울 차례인 단계로 시작한다', () => {
+    const units = [unit([true, 3], [true, 2]), unit([true, 3], [true, null]), unit([false, null])]
+    expect(currentUnitIndex(units)).toBe(1)
+    expect(currentUnitIndex([unit([true, 3]), unit([true, 1])])).toBe(1) // 다 끝냈으면 마지막
+    expect(currentUnitIndex([unit([true, null]), unit([false, null])])).toBe(0) // 처음
+  })
+  it('단계 상태', () => {
+    expect(unitState(unit([true, 3], [true, 1]))).toBe('done')
+    expect(unitState(unit([true, 3], [true, null]))).toBe('current')
+    expect(unitState(unit([true, null], [false, null]))).toBe('open')
+    expect(unitState(unit([false, null]))).toBe('locked')
   })
 })
