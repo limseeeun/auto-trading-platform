@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { canUseExit, conditionLabel, exitLabel, fmtPct, indicatorLabel, orderStatusLabel, PRESETS, speechText, tradeSource, toApiConditions, toFormCondition, toStrategyPayload } from './format.js'
+import { anomalyLevel, canUseExit, conditionLabel, exitLabel, fmtPct, indicatorLabel, orderStatusLabel, PRESETS, speechText, tradeSource, toApiConditions, toFormCondition, toStrategyPayload } from './format.js'
 
 describe('indicatorLabel', () => {
   it('지표 이름과 기간을 표시한다', () => {
@@ -103,6 +103,7 @@ describe('speechText', () => {
   it('주문·이상거래 알림을 음성 문장으로 만든다', () => {
     expect(speechText({ type: 'order', message: '[RSI] 삼성전자 10주 매수 @ 70,000원' })).toBe('삼성전자 10주 매수 주문 체결')
     expect(speechText({ type: 'anomaly', name: '카카오' })).toBe('카카오 이상거래 감지')
+    expect(speechText({ type: 'anomaly', name: '카카오', level_label: '경고' })).toBe('카카오 이상거래 경고 감지')
   })
 
   it('주문 상태(접수·거부)에 맞게 읽는다', () => {
@@ -140,5 +141,14 @@ describe('fmtPct', () => {
     expect(fmtPct(3.456)).toBe('+3.46%')
     expect(fmtPct(-1)).toBe('-1.00%')
     expect(fmtPct(null)).toBe('-')
+  })
+})
+
+describe('이상거래 경보 등급', () => {
+  it('새 등급과 예전 등급을 모두 표시한다', () => {
+    expect(anomalyLevel('danger')).toEqual({ key: 'danger', label: '위험' })
+    expect(anomalyLevel('caution').label).toBe('주의')
+    expect(anomalyLevel('high')).toEqual({ key: 'warning', label: '경고' })
+    expect(anomalyLevel(undefined).label).toBe('주의')
   })
 })

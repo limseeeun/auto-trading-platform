@@ -192,3 +192,27 @@ def test_any_listed_symbol_gets_history(client, monkeypatch):
 
     unknown = client.post("/timemachine/sessions", json={"symbol": "999999", "start_date": "2024-06-03"})
     assert unknown.status_code == 404
+
+
+def test_review_api(client):
+    v = client.post("/timemachine/sessions", json={"symbol": "000660", "start_date": "2024-04-15"}).json()
+    sid = v["id"]
+    empty = client.get(f"/timemachine/sessions/{sid}/review").json()
+    assert empty["findings"] == [] and empty["summary"]["trades"] == 0 and empty["symbol"] == "000660"
+
+    max_qty = int(v["account"]["cash"] // (v["price"] * 1.00015))
+    client.post(f"/timemachine/sessions/{sid}/order", json={"side": "buy", "quantity": max_qty})
+    client.post(f"/timemachine/sessions/{sid}/step", json={"days": 5})
+    r = client.get(f"/timemachine/sessions/{sid}/review").json()
+    assert "over_concentration" in [f["rule"] for f in r["findings"]]
+    assert r["period"]["end"] > r["period"]["start"] and {x["rule"] for x in r["rules"]} == {
+        "chase_buy", "stop_loss_ignored", "news_chase", "over_concentration"
+    }
+    # 집중 기준을 100%로 올리면 걸리지 않는다
+    loose = client.get(f"/timemachine/sessions/{sid}/review?concentration_pct=100").json()
+    assert "over_concentration" not in [f["rule"] for f in loose["findings"]]
+    assert client.get(f"/timemachine/sessions/{sid}/review?stop_loss_pct=0").status_code == 422
+
+    result = client.post(f"/timemachine/sessions/{sid}/finish").json()
+    assert result["review"]["summary"]["trades"] == 1
+    assert client.get("/timemachine/sessions/nope/review").status_code == 404

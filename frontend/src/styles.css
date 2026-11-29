@@ -176,7 +176,7 @@ small { font-size: 0.8em; }
 .feed-icon { display: inline-flex; flex: none; }
 .feed-item.order .feed-icon { color: var(--ok); }
 .feed-item.anomaly .feed-icon { color: var(--warn); }
-.feed-item.anomaly.high .feed-icon { color: var(--up); }
+.feed-item.anomaly.warning .feed-icon, .feed-item.anomaly.danger .feed-icon { color: var(--up); }
 input, select {
   background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px;
   padding: 6px 8px; font: inherit; min-width: 0;
@@ -243,11 +243,14 @@ input:focus, select:focus { outline: none; border-color: var(--accent); }
 /* ---------- 이상거래 ---------- */
 .anomaly-list { display: flex; flex-direction: column; gap: 6px; max-height: 360px; }
 .anomaly { border: 1px solid var(--line); border-left: 3px solid var(--warn); border-radius: 8px; padding: 8px 10px; cursor: pointer; }
-.anomaly.high { border-left-color: var(--up); background: var(--up-soft); }
+.anomaly.warning { border-left-color: var(--up); }
+.anomaly.danger { border-left-color: var(--up); background: var(--up-soft); }
+.anomaly-score { font-size: 11px; font-weight: 700; color: var(--muted); }
 .anomaly-head { display: flex; gap: 8px; align-items: center; }
 .anomaly ul { margin: 6px 0 0; padding: 0; list-style: none; font-size: 12px; display: flex; flex-direction: column; gap: 3px; }
 .level { font-size: 11px; padding: 1px 6px; border-radius: 4px; background: var(--warn-soft); color: var(--warn); }
-.level.high { background: var(--up-soft); color: var(--up); }
+.level.warning { background: var(--up-soft); color: var(--up); }
+.level.danger { background: var(--up); color: #fff; font-weight: 700; }
 .method { font-size: 10px; padding: 0 5px; border-radius: 3px; margin-right: 4px; background: #2b3340; }
 .method.model { background: var(--accent-deep); color: var(--accent-text); }
 

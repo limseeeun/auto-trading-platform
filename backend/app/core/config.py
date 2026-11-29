@@ -18,6 +18,9 @@ class Settings(BaseSettings):
 
     # 시세 파이프라인
     market_source: str = "mock"  # mock | kis_replay | kiwoom
+    # 가상 시세에 섞는 이상 비율. 평소엔 낮게, 시연할 때 MOCK_ANOMALY_RATE=0.02 / MOCK_PATTERN_RATE=0.002
+    mock_anomaly_rate: float = 0.001
+    mock_pattern_rate: float = 0.0002
     price_topic: str = "stock.price"
     tick_interval_sec: float = 1.0
     enable_consumer: bool = True

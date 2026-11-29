@@ -35,13 +35,36 @@ def make_tick(symbol: str, name: str, price: float, volume: int, bid_size: int, 
 
 
 class MockSource:
-    """가상 시세 생성기. anomaly_rate 확률로 거래량 급증·가격 급변·호가 쏠림·복합 이상을 섞는다."""
+    """가상 시세 생성기. anomaly_rate 확률로 거래량 급증·가격 급변·호가 쏠림·복합 이상을 섞는다.
 
-    def __init__(self, symbols: dict | None = None, anomaly_rate: float = 0.02, seed: int | None = None):
+    pattern_rate 확률로 여러 틱에 걸친 세력 패턴 장면도 가끔 넣는다 (AI 탐지 시연용)
+    - spoof: 한쪽에 대량 호가가 3틱 쌓였다가 체결 없이 사라짐 (허수 호가)
+    - wash: 가격 변동 없이 비슷한 규모의 대량 거래가 3번 반복 (통정매매)
+    """
+
+    def __init__(self, symbols: dict | None = None, anomaly_rate: float = 0.02, seed: int | None = None,
+                 pattern_rate: float = 0.002):
         self.symbols = symbols or DEFAULT_SYMBOLS
         self.prices = {s: float(p) for s, (_, p) in self.symbols.items()}
         self.anomaly_rate = anomaly_rate
         self.rng = random.Random(seed)
+        # 기존 시세 흐름(rng)을 바꾸지 않도록 세력 패턴은 따로 뽑는다
+        self.pattern_rate = pattern_rate
+        self.pattern_rng = random.Random(None if seed is None else seed + 1000)
+        self.scenes: dict[str, list[dict]] = {}
+
+    def _scene(self, symbol: str) -> dict | None:
+        """진행 중인 세력 패턴 장면의 이번 틱 설정 (없으면 가끔 새로 시작)"""
+        queue = self.scenes.get(symbol)
+        if not queue and self.pattern_rng.random() < self.pattern_rate:
+            if self.pattern_rng.random() < 0.5:
+                side = self.pattern_rng.choice(["bid", "ask"])
+                queue = [{"wall": side}] * 3 + [{}]
+            else:
+                big = [{"wash": int(100 * self.pattern_rng.uniform(3.5, 3.8))} for _ in range(3)]
+                queue = [big[0], {}, big[1], {}, big[2]]
+            self.scenes[symbol] = queue
+        return queue.pop(0) if queue else None
 
     def next_ticks(self) -> list[dict]:
         ticks = []
@@ -63,6 +86,18 @@ class MockSource:
                     change = self.rng.uniform(0.015, 0.025)
                     imb, total = self.rng.uniform(0.35, 0.5), bid + ask
                     bid, ask = int(total * (1 + imb) / 2), int(total * (1 - imb) / 2)
+
+            scene = self._scene(symbol)
+            if scene:
+                change = self.rng.gauss(0, 0.0005)  # 장면 중에는 가격을 거의 움직이지 않는다
+                volume = min(volume, 150)
+                bid, ask = min(bid, 600), min(ask, 600)
+                if scene.get("wall") == "bid":
+                    bid *= 7
+                elif scene.get("wall") == "ask":
+                    ask *= 7
+                elif "wash" in scene:
+                    volume, change = scene["wash"], 0.0
 
             self.prices[symbol] = max(1.0, self.prices[symbol] * (1 + change))
             ticks.append(make_tick(symbol, name, self.prices[symbol], volume, bid, ask))
@@ -234,7 +269,9 @@ class KiwoomSource:
 
 def create_source(name: str, redis=None):
     if name == "mock":
-        return MockSource()
+        from app.core.config import settings
+
+        return MockSource(anomaly_rate=settings.mock_anomaly_rate, pattern_rate=settings.mock_pattern_rate)
     if name == "kiwoom":
         return KiwoomSource(redis)
     if name == "kis_replay":

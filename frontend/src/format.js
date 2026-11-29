@@ -152,7 +152,7 @@ export function speechText(alert) {
     const label = { REJECTED: '주문 거부', SUBMITTED: '주문 접수', BLOCKED: '주문 차단' }[alert.order?.status] ?? '주문 체결'
     return `${kiwoom ? '키움 ' : ''}${head} ${label}`
   }
-  if (alert.type === 'anomaly') return `${alert.name} 이상거래 감지`
+  if (alert.type === 'anomaly') return `${alert.name} 이상거래 ${alert.level_label ?? ''} 감지`.replace('  ', ' ')
   return alert.message ?? ''
 }
 
@@ -171,3 +171,13 @@ export function toApiConditions(conditions) {
 export const fmtPct = (n) => (n == null ? '-' : `${n > 0 ? '+' : ''}${Number(n).toFixed(2)}%`)
 export const pctClass = (n) => (n > 0 ? 'up' : n < 0 ? 'down' : '')
 export const fmtWon = (n) => (n == null ? '-' : `${Math.round(n).toLocaleString('ko-KR')}원`)
+
+// 이상거래 경보 등급 (예전 high/medium 경보도 표시)
+const ANOMALY_LEVELS = {
+  danger: { key: 'danger', label: '위험' },
+  warning: { key: 'warning', label: '경고' },
+  caution: { key: 'caution', label: '주의' },
+  high: { key: 'warning', label: '경고' },
+  medium: { key: 'caution', label: '주의' },
+}
+export const anomalyLevel = (level) => ANOMALY_LEVELS[level] ?? ANOMALY_LEVELS.caution

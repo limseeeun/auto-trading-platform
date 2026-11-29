@@ -70,12 +70,12 @@ def test_stream_detector_normal_then_spike():
     det = StreamDetector(ModelRegistry(min_samples=100))
     alerts = [det.process(t) for t in _normal_stream(300)]
     false_alarms = sum(a is not None for a in alerts[150:])  # 학습 후 정상 구간
-    assert false_alarms <= 6  # contamination 1% 수준 (150건 중 소수)
+    assert false_alarms == 0  # 점수제: AI 단독 오탐(15점)은 '관찰'로만 남는다
 
     alert = det.process(_tick(999, price=10000, volume=2000, bid=4000, ask=500))
     assert alert is not None
     methods = {r["method"] for r in alert["reasons"]}
-    assert methods == {"rule", "model"} and alert["level"] == "high"
+    assert methods == {"rule", "model"} and alert["level"] in ("warning", "danger") and alert["score"] >= 60
 
 
 @pytest.mark.asyncio
