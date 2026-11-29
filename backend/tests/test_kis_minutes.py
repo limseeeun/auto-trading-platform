@@ -42,5 +42,48 @@ async def test_kis_disabled_does_not_call_network():
     try:
         assert not client.enabled
         assert await client.replay_quote("005930") is None
+        assert await client.fundamentals("005930") is None
+    finally:
+        await client.close()
+
+
+@pytest.mark.asyncio
+async def test_kis_fundamentals_parses_and_caches():
+    calls = {"token": 0, "fundamentals": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/oauth2/tokenP":
+            calls["token"] += 1
+            return httpx.Response(200, json={"access_token": "safe-token", "expires_in": 3600})
+        calls["fundamentals"] += 1
+        assert request.url.path.endswith("/inquire-price")
+        assert request.headers["tr_id"] == "FHKST01010100"
+        return httpx.Response(
+            200,
+            json={
+                "rt_cd": "0",
+                "output": {
+                    "hts_avls": "4200000",
+                    "per": "18.25",
+                    "pbr": "1.42",
+                    "w52_hgpr": "88800",
+                    "w52_lwpr": "53000",
+                },
+            },
+        )
+
+    client = KisMinuteClient("key", "secret", "https://example.test", transport=httpx.MockTransport(handler))
+    try:
+        result = await client.fundamentals("005930")
+        again = await client.fundamentals("005930")
+        assert result == again == {
+            "market_cap": 420_000_000_000_000,
+            "per": 18.25,
+            "pbr": 1.42,
+            "high_52w": 88800,
+            "low_52w": 53000,
+            "source": "kis",
+        }
+        assert calls == {"token": 1, "fundamentals": 1}
     finally:
         await client.close()

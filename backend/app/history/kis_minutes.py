@@ -23,6 +23,7 @@ class KisMinuteClient:
         self.client = httpx.AsyncClient(base_url=base_url.rstrip("/"), timeout=20, transport=transport)
         self._token: tuple[float, str] | None = None
         self._cache: dict[str, tuple[float, list[dict]]] = {}
+        self._fundamentals_cache: dict[str, tuple[float, dict]] = {}
         self.redis = redis
 
     @property
@@ -107,6 +108,53 @@ class KisMinuteClient:
             raise KisMinuteError("최근 거래일 분봉이 없습니다")
         self._cache[symbol] = (time.monotonic() + 600, rows)
         return rows
+
+    async def fundamentals(self, symbol: str) -> dict | None:
+        """국내주식 현재가 조회에서 시가총액·PER/PBR·52주 최고/최저를 받는다."""
+        if not self.enabled:
+            return None
+        cached = self._fundamentals_cache.get(symbol)
+        if cached and cached[0] > time.monotonic():
+            return dict(cached[1])
+        token = await self._access_token()
+        try:
+            response = await self.client.get(
+                "/uapi/domestic-stock/v1/quotations/inquire-price",
+                headers={
+                    "authorization": f"Bearer {token}",
+                    "appkey": self.app_key,
+                    "appsecret": self.app_secret,
+                    "tr_id": "FHKST01010100",
+                    "custtype": "P",
+                },
+                params={"FID_COND_MRKT_DIV_CODE": "J", "FID_INPUT_ISCD": symbol},
+            )
+            response.raise_for_status()
+            payload = response.json()
+        except (httpx.HTTPError, ValueError) as exc:
+            raise KisMinuteError(f"한국투자 종목 기본정보 조회 실패: {exc}") from exc
+        if str(payload.get("rt_cd")) != "0":
+            raise KisMinuteError(payload.get("msg1") or "한국투자 종목 기본정보 응답 오류")
+        raw = payload.get("output") or {}
+
+        def number(key: str) -> float | None:
+            try:
+                value = float(str(raw.get(key) or "0").replace(",", ""))
+                return value if value else None
+            except (TypeError, ValueError):
+                return None
+
+        market_cap = number("hts_avls")
+        result = {
+            "market_cap": market_cap * 100_000_000 if market_cap is not None else None,
+            "per": number("per"),
+            "pbr": number("pbr"),
+            "high_52w": number("w52_hgpr"),
+            "low_52w": number("w52_lwpr"),
+            "source": "kis",
+        }
+        self._fundamentals_cache[symbol] = (time.monotonic() + 3600, result)
+        return dict(result)
 
     def cached_quote(self, symbol: str) -> dict | None:
         """이미 받아 둔 분봉이 있으면 지금 재생 위치의 시세 (API를 새로 부르지 않음, 종목 목록 표시용)"""

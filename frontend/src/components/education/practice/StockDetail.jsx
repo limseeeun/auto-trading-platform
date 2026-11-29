@@ -14,12 +14,20 @@ function loadKind() {
   }
 }
 
+function fmtMarketCap(value) {
+  if (!value) return '-'
+  const trillion = value / 1_000_000_000_000
+  if (trillion >= 1) return `${trillion.toLocaleString('ko-KR', { maximumFractionDigits: 1 })}조원`
+  return `${Math.round(value / 100_000_000).toLocaleString('ko-KR')}억원`
+}
+
 // 선택한 종목: 현재가, 일봉 차트 (주문은 TradeBox)
 export default function StockDetail({ symbol, info, watched, onToggleWatch, source }) {
   const [bars, setBars] = useState(null)
   const [barsError, setBarsError] = useState(null)
   const [range, setRange] = useState('3M')
   const [kind, setKind] = useState(loadKind)
+  const [fundamentals, setFundamentals] = useState(null)
   const pickKind = (k) => {
     setKind(k)
     try {
@@ -51,6 +59,13 @@ export default function StockDetail({ symbol, info, watched, onToggleWatch, sour
       clearTimeout(timer)
     }
   }, [symbol, source])
+
+  useEffect(() => {
+    let alive = true
+    setFundamentals(null)
+    api.stockFundamentals(symbol).then((data) => alive && setFundamentals(data)).catch(() => alive && setFundamentals({}))
+    return () => { alive = false }
+  }, [symbol])
 
   const price = info?.price ?? 0
   const shown = bars?.slice(-RANGES.find((r) => r.key === range).days) ?? []
@@ -91,6 +106,29 @@ export default function StockDetail({ symbol, info, watched, onToggleWatch, sour
           <div className="ind-card" data-explain="volume"><span className="term">거래량</span><b>{fmtNum(info.volume)}</b></div>
         </div>
       ) : null}
+
+      <div className="fundamentals-wrap">
+        <div className="fundamentals-head">
+          <b>종목 기본정보</b>
+          <small className="muted">
+            {fundamentals == null
+              ? '불러오는 중...'
+              : fundamentals.source === 'kis'
+                ? '한국투자 기준'
+                : fundamentals.source === 'public_data' ? '공공데이터 기준' : '정보 없음'}
+          </small>
+        </div>
+        <div className="fundamentals-grid">
+          <div title="현재 주가에 발행주식수를 곱한 회사 전체의 시장 가치"><span>시가총액</span><b>{fundamentals ? fmtMarketCap(fundamentals.market_cap) : '-'}</b></div>
+          <div title="주가를 주당순이익으로 나눈 값. 같은 업종끼리 비교할 때 사용해요"><span>PER</span><b>{fundamentals?.per ? `${fmtNum(fundamentals.per)}배` : '-'}</b></div>
+          <div title="주가를 주당순자산으로 나눈 값. 회사의 장부 가치와 비교하는 지표예요"><span>PBR</span><b>{fundamentals?.pbr ? `${fmtNum(fundamentals.pbr)}배` : '-'}</b></div>
+          <div title="최근 52주 동안 거래된 가격 중 가장 높은 값"><span>52주 최고</span><b className="up">{fundamentals?.high_52w ? `${fmtNum(fundamentals.high_52w)}원` : '-'}</b></div>
+          <div title="최근 52주 동안 거래된 가격 중 가장 낮은 값"><span>52주 최저</span><b className="down">{fundamentals?.low_52w ? `${fmtNum(fundamentals.low_52w)}원` : '-'}</b></div>
+        </div>
+        {fundamentals && (!fundamentals.per || !fundamentals.pbr) && (
+          <p className="muted fundamentals-note">PER·PBR은 한국투자 기본정보가 연결된 경우에만 표시돼요.</p>
+        )}
+      </div>
 
       <div className="card-head chart-head">
         <span className="muted small">
