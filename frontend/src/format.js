@@ -28,6 +28,19 @@ export function fmtTime(iso) {
   return d.toLocaleTimeString('ko-KR', { hour12: false })
 }
 
+export function fmtDateTime(iso) {
+  if (!iso) return '-'
+  const d = new Date(/[zZ]|[+-]\d\d:?\d\d$/.test(iso) ? iso : iso + 'Z')
+  return d.toLocaleString('ko-KR', {
+    year: '2-digit',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  })
+}
+
 export function indicatorLabel(ind) {
   if (typeof ind === 'number') return String(ind)
   const meta = INDICATORS.find((i) => i.value === ind.name)

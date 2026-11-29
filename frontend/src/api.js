@@ -40,6 +40,25 @@ async function request(path, options = {}) {
   return res.status === 204 ? null : res.json()
 }
 
+function queryString(values = {}) {
+  const query = new URLSearchParams()
+  Object.entries(values).forEach(([key, value]) => {
+    if (value !== '' && value != null) query.set(key, value)
+  })
+  return query.size ? `?${query}` : ''
+}
+
+async function download(path) {
+  const token = auth.get()?.access_token
+  const res = await fetch(BASE + path, { headers: token ? { Authorization: `Bearer ${token}` } : {} })
+  if (res.status === 401 && token) auth.set(null)
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}))
+    throw new Error(body.detail ? JSON.stringify(body.detail) : `${res.status} ${res.statusText}`)
+  }
+  return res.blob()
+}
+
 export const api = {
   register: (username, password) =>
     request('/auth/register', { method: 'POST', body: JSON.stringify({ username, password }) }),
@@ -60,6 +79,8 @@ export const api = {
   eduComplete: (lessonId, correct, total) =>
     request(`/edu/lessons/${lessonId}/complete`, { method: 'POST', body: JSON.stringify({ correct, total }) }),
   eduAccount: () => request('/edu/account'),
+  eduTrades: (filters = {}) => request(`/edu/account/trades${queryString(filters)}`),
+  eduTradesCsv: (filters = {}) => download(`/edu/account/trades/export.csv${queryString(filters)}`),
   // opts: { order_type: 'market' | 'limit', price } (지정가는 price 필수)
   eduOrder: (symbol, side, quantity, opts = {}) =>
     request('/edu/account/orders', { method: 'POST', body: JSON.stringify({ symbol, side, quantity, ...opts }) }),

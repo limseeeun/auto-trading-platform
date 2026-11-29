@@ -10,6 +10,8 @@
 - 거래 기록에 직접 주문 / 자동매매(전략 이름) 구분, 전략별 통계 (거래 수·실현손익·승률)
 """
 
+from datetime import date, datetime, time, timedelta, timezone
+
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
@@ -225,6 +227,60 @@ def strategy_names(s: Session, ids: set[int]) -> dict[int, str]:
     return dict(s.execute(select(Strategy.id, Strategy.name).where(Strategy.id.in_(ids))).all())
 
 
+def trade_history(
+    s: Session,
+    user_id: int,
+    *,
+    start: date | None = None,
+    end: date | None = None,
+    symbol: str | None = None,
+    side: str | None = None,
+    source: str | None = None,
+    limit: int | None = 200,
+) -> list[EduTrade]:
+    """사용자 거래내역을 기간·종목·매매 구분·주문 경로로 조회한다."""
+    q = select(EduTrade).where(EduTrade.user_id == user_id)
+    if start:
+        q = q.where(EduTrade.created_at >= datetime.combine(start, time.min, tzinfo=timezone.utc))
+    if end:
+        next_day = datetime.combine(end + timedelta(days=1), time.min, tzinfo=timezone.utc)
+        q = q.where(EduTrade.created_at < next_day)
+    if symbol:
+        q = q.where(EduTrade.symbol == symbol)
+    if side:
+        q = q.where(EduTrade.side == side)
+    if source == "manual":
+        q = q.where(EduTrade.strategy_id.is_(None))
+    elif source == "auto":
+        q = q.where(EduTrade.strategy_id.is_not(None))
+    q = q.order_by(EduTrade.created_at.desc(), EduTrade.id.desc())
+    if limit is not None:
+        q = q.limit(limit)
+    return list(s.scalars(q))
+
+
+def trade_rows(s: Session, trades: list[EduTrade], stock_names: dict[str, str] | None = None) -> list[dict]:
+    """거래 모델을 계좌 화면과 내보내기에서 공통으로 쓰는 응답 형식으로 변환한다."""
+    stock_names = stock_names or {}
+    names = strategy_names(s, {t.strategy_id for t in trades if t.strategy_id is not None})
+    return [
+        {
+            "id": t.id,
+            "symbol": t.symbol,
+            "name": stock_names.get(t.symbol, t.symbol),
+            "side": t.side,
+            "quantity": t.quantity,
+            "price": t.price,
+            "fee": t.fee,
+            "realized_pnl": t.realized_pnl,
+            "strategy_id": t.strategy_id,
+            "strategy_name": None if t.strategy_id is None else names.get(t.strategy_id, "삭제된 전략"),
+            "created_at": t.created_at.isoformat(),
+        }
+        for t in trades
+    ]
+
+
 def strategy_stats(s: Session, user_id: int) -> list[dict]:
     """직접 주문과 전략별 성과: 거래 수, 매수·매도 수, 실현손익, 승률(수익 난 매도 / 전체 매도)
 
@@ -283,7 +339,6 @@ def snapshot(s: Session, user_id: int, prices: dict[str, dict]) -> dict:
     trades = list(
         s.scalars(select(EduTrade).where(EduTrade.user_id == user_id).order_by(EduTrade.id.desc()).limit(30))
     )
-    names = strategy_names(s, {t.strategy_id for t in trades if t.strategy_id is not None})
     realized = s.scalars(select(EduTrade.realized_pnl).where(EduTrade.user_id == user_id, EduTrade.side == "sell"))
     pending = open_orders(s, user_id)
     locked_cash = sum(buy_cost(o.price, o.quantity) for o in pending if o.side == "buy")
@@ -310,22 +365,7 @@ def snapshot(s: Session, user_id: int, prices: dict[str, dict]) -> dict:
         "return_pct": round((equity / acc.initial_cash - 1) * 100, 2),
         "realized_pnl": round(sum(x or 0 for x in realized)),
         "positions": positions,
-        "trades": [
-            {
-                "id": t.id,
-                "symbol": t.symbol,
-                "name": prices.get(t.symbol, {}).get("name", t.symbol),
-                "side": t.side,
-                "quantity": t.quantity,
-                "price": t.price,
-                "fee": t.fee,
-                "realized_pnl": t.realized_pnl,
-                "strategy_id": t.strategy_id,  # None이면 직접 주문
-                "strategy_name": None if t.strategy_id is None else names.get(t.strategy_id, "삭제된 전략"),
-                "created_at": t.created_at.isoformat(),
-            }
-            for t in trades
-        ],
+        "trades": trade_rows(s, trades, {code: quote.get("name", code) for code, quote in prices.items()}),
         "strategy_stats": strategy_stats(s, user_id),
     }
 

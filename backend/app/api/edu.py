@@ -1,10 +1,13 @@
 """교육 페이지 API (학습 진도, 교육용 가상계좌, 관심종목)"""
 
 import asyncio
+import csv
+import io
 import logging
+from datetime import date
 from typing import Literal
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 
 from app.api.stocks import StocksDep
@@ -93,6 +96,82 @@ async def get_account(request: Request, svc: StocksDep, s: SessionDep, user: Cur
     pending = sorted({o.symbol for o in account.open_orders(s, user["id"])})
     await match_symbols(request.app.state, svc, s, pending, user["id"])
     return account.snapshot(s, user["id"], await _prices(request, request.app.state.public_stocks, svc, s, user["id"]))
+
+
+async def _trade_history_rows(
+    svc: StockService,
+    s,
+    user_id: int,
+    start: date | None,
+    end: date | None,
+    symbol: str | None,
+    side: str | None,
+    source: str | None,
+    limit: int | None,
+) -> list[dict]:
+    if start and end and start > end:
+        raise HTTPException(422, "시작일은 종료일보다 늦을 수 없습니다")
+    trades = account.trade_history(
+        s, user_id, start=start, end=end, symbol=symbol, side=side, source=source, limit=limit
+    )
+    master = await svc.master()
+    stock_names = {code: item["name"] for code, item in master.items()}
+    return account.trade_rows(s, trades, stock_names)
+
+
+@router.get("/account/trades")
+async def get_trade_history(
+    svc: StocksDep,
+    s: SessionDep,
+    user: CurrentUser,
+    start: date | None = None,
+    end: date | None = None,
+    symbol: str | None = Query(default=None, min_length=6, max_length=6),
+    side: Literal["buy", "sell"] | None = None,
+    source: Literal["manual", "auto"] | None = None,
+    limit: int = Query(default=200, ge=1, le=1000),
+):
+    return await _trade_history_rows(svc, s, user["id"], start, end, symbol, side, source, limit)
+
+
+@router.get("/account/trades/export.csv")
+async def export_trade_history(
+    svc: StocksDep,
+    s: SessionDep,
+    user: CurrentUser,
+    start: date | None = None,
+    end: date | None = None,
+    symbol: str | None = Query(default=None, min_length=6, max_length=6),
+    side: Literal["buy", "sell"] | None = None,
+    source: Literal["manual", "auto"] | None = None,
+):
+    rows = await _trade_history_rows(svc, s, user["id"], start, end, symbol, side, source, 10_000)
+    output = io.StringIO()
+    output.write("\ufeff")
+    writer = csv.writer(output, lineterminator="\n")
+    writer.writerow(
+        ["거래일시", "종목코드", "종목명", "구분", "수량", "체결가", "수수료", "실현손익", "주문경로", "전략명"]
+    )
+    for row in rows:
+        writer.writerow(
+            [
+                row["created_at"],
+                row["symbol"],
+                row["name"],
+                "매수" if row["side"] == "buy" else "매도",
+                row["quantity"],
+                row["price"],
+                row["fee"],
+                "" if row["realized_pnl"] is None else row["realized_pnl"],
+                "직접 주문" if row["strategy_id"] is None else "자동매매",
+                row["strategy_name"] or "",
+            ]
+        )
+    return Response(
+        output.getvalue(),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="paper-trades.csv"'},
+    )
 
 
 async def _quote(state, svc: StockService, symbol: str) -> dict | None:
