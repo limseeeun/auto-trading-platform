@@ -209,6 +209,14 @@
 .missions li.done .check { background: var(--ok); border-color: var(--ok); color: #06210f; font-weight: 800; }
 .missions li.done b { text-decoration: line-through; color: var(--muted); }
 
+/* 거래내역 조회·내보내기 */
+.trade-history-tools { display: grid; grid-template-columns: repeat(5, minmax(105px, 1fr)); gap: 7px; margin: 8px 0 10px; }
+.trade-history-tools label { display: flex; flex-direction: column; gap: 4px; color: var(--muted); font-size: 11px; }
+.trade-history-tools input, .trade-history-tools select { width: 100%; min-width: 0; padding: 7px 8px; }
+.trade-history-actions { grid-column: 1 / -1; display: flex; gap: 6px; justify-content: flex-end; }
+.trade-history-actions .btn { padding: 6px 11px; }
+@media (max-width: 640px) { .trade-history-tools { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
 /* 용어 사전 · 배지 */
 .glossary dl { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; margin: 10px 0 0; }
 .glossary dl > div { background: var(--card-2); border-radius: 10px; padding: 10px 12px; border: 1px solid transparent; }

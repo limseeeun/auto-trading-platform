@@ -133,8 +133,12 @@ def client(sqlite_db, fake_redis, monkeypatch):
              "close": 78500, "volume": 1200},
         ]
 
+    async def master(self):
+        return [{"code": "005930", "name": "삼성전자", "market": "KOSPI", "sector": "전기·전자"}]
+
     monkeypatch.setattr(PublicStockClient, "latest", latest)
     monkeypatch.setattr(PublicStockClient, "daily", daily)
+    monkeypatch.setattr(PublicStockClient, "master", master)
     with TestClient(app) as c:
         yield c
 
@@ -169,6 +173,33 @@ def test_edu_api(client, fake_redis):
     bad = client.post("/edu/account/orders", json={"symbol": "005930", "side": "sell", "quantity": 99})
     assert bad.status_code == 422 and "보유 수량" in bad.json()["detail"]
     assert client.post("/edu/account/reset").json()["positions"] == []
+
+
+def test_trade_history_filters_and_csv(client):
+    assert client.get("/edu/account/trades").status_code == 401
+    login(client)
+    with db.new_session() as s:
+        sid = _make_strategy(s, "자동 RSI")
+        account.place_order(s, 1, "005930", "buy", 2, 70000)
+        account.place_order(s, 1, "005930", "buy", 1, 71000, strategy_id=sid)
+        account.place_order(s, 1, "005930", "sell", 1, 72000, strategy_id=sid)
+
+    manual = client.get("/edu/account/trades?source=manual&side=buy&symbol=005930").json()
+    assert len(manual) == 1
+    assert manual[0]["strategy_id"] is None and manual[0]["side"] == "buy"
+
+    automatic = client.get("/edu/account/trades?source=auto").json()
+    assert len(automatic) == 2
+    assert {row["strategy_name"] for row in automatic} == {"자동 RSI"}
+    assert client.get("/edu/account/trades?start=2025-02-01&end=2025-01-01").status_code == 422
+
+    exported = client.get("/edu/account/trades/export.csv?source=auto&side=sell")
+    assert exported.status_code == 200
+    assert exported.headers["content-type"].startswith("text/csv")
+    assert exported.content.startswith(b"\xef\xbb\xbf")
+    text = exported.content.decode("utf-8-sig")
+    assert "거래일시,종목코드,종목명" in text
+    assert "005930" in text and "매도" in text and "자동 RSI" in text
 
 
 # ---------- 직접 주문 / 자동매매 구분, 전략별 통계 ----------

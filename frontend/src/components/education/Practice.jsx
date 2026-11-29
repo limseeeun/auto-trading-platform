@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { api } from '../../api.js'
-import { fmtNum, fmtPct, fmtTime, fmtWon, pctClass, tradeSource } from '../../format.js'
+import { fmtDateTime, fmtNum, fmtPct, fmtWon, pctClass, tradeSource } from '../../format.js'
 import AlertFeed from '../AlertFeed.jsx'
 import AnomalyPanel from '../AnomalyPanel.jsx'
 import ExplainPanel, { useExplain } from '../ExplainPanel.jsx'
@@ -20,6 +20,10 @@ export default function Practice({ onBadge, symbols = [], alerts = [], anomalies
   const [watch, setWatch] = useState({ items: [] })
   const [msg, setMsg] = useState(null)
   const [info, setInfo] = useState(null)
+  const [tradeFilters, setTradeFilters] = useState({ start: '', end: '', symbol: '', side: '', source: '' })
+  const [tradeRows, setTradeRows] = useState(null)
+  const [tradeError, setTradeError] = useState(null)
+  const [tradeLoading, setTradeLoading] = useState(false)
   const explain = useExplain() // 차트·호가창·주문·자동매매의 점선 밑줄 용어 → 차트 아래 패널
   const openIds = useRef(null) // 직전에 본 미체결 주문 (사라지면 체결 알림)
 
@@ -59,6 +63,17 @@ export default function Practice({ onBadge, symbols = [], alerts = [], anomalies
     [applyAccount],
   )
   const loadWatch = useCallback(() => api.eduWatchlist().then((items) => setWatch({ items })).catch(() => {}), [])
+  const loadTrades = useCallback(async (filters = tradeFilters) => {
+    setTradeLoading(true)
+    try {
+      setTradeRows(await api.eduTrades(filters))
+      setTradeError(null)
+    } catch (e) {
+      setTradeError(e.message.replace(/^"|"$/g, ''))
+    } finally {
+      setTradeLoading(false)
+    }
+  }, [tradeFilters])
   useEffect(() => {
     load()
     loadWatch()
@@ -71,6 +86,7 @@ export default function Practice({ onBadge, symbols = [], alerts = [], anomalies
     }, 5000)
     return () => clearInterval(id)
   }, [load, loadWatch])
+  useEffect(() => { loadTrades() }, []) // 필터 변경은 조회 버튼을 눌렀을 때만 적용
 
   const toggleWatch = async (code) => {
     const on = watch.items.some((x) => x.symbol === code)
@@ -103,6 +119,7 @@ export default function Practice({ onBadge, symbols = [], alerts = [], anomalies
         if (side === 'sell') text += ` 실현손익 ${r.realized_pnl >= 0 ? '+' : ''}${fmtNum(r.realized_pnl)}원 (수수료 포함)`
       }
       setMsg({ ok: true, text })
+      loadTrades()
       if (r.badges?.length) onBadge?.(r.badges)
     } catch (e) {
       setMsg({ ok: false, text: e.message.replace(/^"|"$/g, '') })
@@ -121,7 +138,28 @@ export default function Practice({ onBadge, symbols = [], alerts = [], anomalies
   const reset = async () => {
     if (!window.confirm('교육용 계좌를 처음 상태(1,000만 원)로 되돌릴까요? 거래 기록, 미체결 주문, 자동매매 모의 주문 내역도 지워져요. 등록한 전략은 그대로예요.')) return
     forget(await api.eduReset())
+    loadTrades()
     setMsg(null)
+  }
+
+  const resetTradeFilters = () => {
+    const empty = { start: '', end: '', symbol: '', side: '', source: '' }
+    setTradeFilters(empty)
+    loadTrades(empty)
+  }
+
+  const exportTrades = async () => {
+    try {
+      const blob = await api.eduTradesCsv(tradeFilters)
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = `가상계좌-거래내역-${new Date().toISOString().slice(0, 10)}.csv`
+      link.click()
+      URL.revokeObjectURL(url)
+    } catch (e) {
+      setTradeError(e.message.replace(/^"|"$/g, ''))
+    }
   }
 
   const select = (code) => {
@@ -251,14 +289,23 @@ export default function Practice({ onBadge, symbols = [], alerts = [], anomalies
         </section>
 
         <section className="card">
-          <div className="card-head"><h2>거래 기록</h2></div>
-          {account.trades.length === 0 ? <p className="empty">거래 기록이 없어요</p> : (
+          <div className="card-head"><h2>거래 기록</h2><span className="muted small">최대 200건</span></div>
+          <div className="trade-history-tools">
+            <label><span>시작일</span><input type="date" value={tradeFilters.start} onChange={(e) => setTradeFilters((f) => ({ ...f, start: e.target.value }))} /></label>
+            <label><span>종료일</span><input type="date" value={tradeFilters.end} onChange={(e) => setTradeFilters((f) => ({ ...f, end: e.target.value }))} /></label>
+            <label><span>종목코드</span><input value={tradeFilters.symbol} maxLength={6} placeholder="005930" onChange={(e) => setTradeFilters((f) => ({ ...f, symbol: e.target.value.replace(/\D/g, '') }))} /></label>
+            <label><span>매매</span><select value={tradeFilters.side} onChange={(e) => setTradeFilters((f) => ({ ...f, side: e.target.value }))}><option value="">전체</option><option value="buy">매수</option><option value="sell">매도</option></select></label>
+            <label><span>경로</span><select value={tradeFilters.source} onChange={(e) => setTradeFilters((f) => ({ ...f, source: e.target.value }))}><option value="">전체</option><option value="manual">직접 주문</option><option value="auto">자동매매</option></select></label>
+            <div className="trade-history-actions"><button className="btn" onClick={() => loadTrades()} disabled={tradeLoading}>조회</button><button className="btn btn-ghost" onClick={resetTradeFilters}>초기화</button><button className="btn btn-ghost" onClick={exportTrades}>CSV</button></div>
+          </div>
+          {tradeError && <p className="msg-err small">거래내역을 불러오지 못했어요: {tradeError}</p>}
+          {tradeLoading && tradeRows == null ? <p className="empty">거래 기록 불러오는 중...</p> : (tradeRows ?? account.trades).length === 0 ? <p className="empty">조건에 맞는 거래 기록이 없어요</p> : (
             <div className="scroll">
               <table className="table">
                 <tbody>
-                  {account.trades.map((t) => (
+                  {(tradeRows ?? account.trades).map((t) => (
                     <tr key={t.id}>
-                      <td className="muted num">{fmtTime(t.created_at)}</td>
+                      <td className="muted num">{fmtDateTime(t.created_at)}</td>
                       <td>{t.name}</td>
                       <td className={t.side === 'buy' ? 'up' : 'down'}>{t.side === 'buy' ? '매수' : '매도'}</td>
                       <td className="r num">{fmtNum(t.quantity)}주</td>
