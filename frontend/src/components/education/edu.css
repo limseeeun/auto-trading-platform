@@ -371,6 +371,14 @@ fieldset.plain { border: none; padding: 0; margin: 0; min-width: 0; }
 .fundamentals-grid b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fundamentals-note { margin: 7px 0 0; font-size: 11px; }
 @media (max-width: 700px) { .fundamentals-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.price-alert-box { margin-top: 10px; padding: 11px; border: 1px solid var(--line); border-radius: 11px; background: var(--card-2); }
+.price-alert-form { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.price-alert-form select { flex: 1; min-width: 140px; }
+.price-alert-form input { width: 130px; }
+.price-alert-message { margin: 7px 0 0; font-size: 12px; }
+.price-alert-list { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.price-alert-list span { display: inline-flex; gap: 5px; align-items: center; padding: 4px 8px; border-radius: var(--radius-pill); background: var(--accent-soft); font-size: 12px; }
+.price-alert-list button { border: 0; background: transparent; color: var(--muted); cursor: pointer; font-size: 16px; line-height: 1; }
 
 /* ---------- 용어 설명 (주문 영역) ---------- */
 .practice-grid .term { border-bottom: 1px dashed #8d80f7; cursor: help; }

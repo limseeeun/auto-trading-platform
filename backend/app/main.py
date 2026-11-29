@@ -7,7 +7,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app import db
-from app.api import auth, edu, health, market, stocks, strategies, timemachine, trading, ws
+from app.api import auth, edu, health, market, price_alerts, stocks, strategies, timemachine, trading, ws
 from app.auth import security, vault
 from app.core.config import settings
 from app.history.kis_minutes import KisMinuteClient
@@ -15,6 +15,7 @@ from app.history.public_data import PublicStockClient
 from app.kiwoom import platform
 from app.kiwoom.watch import publish_strategy_symbols_forever
 from app.market.consumer import consume_forever
+from app.price_alerts.monitor import monitor_forever as monitor_price_alerts
 from app.stocks.service import StockService
 from app.trading.executions import ExecutionWatcher
 
@@ -77,6 +78,7 @@ async def lifespan(app: FastAPI):
     if settings.kiwoom_execution_ws:  # 실거래 체결 즉시 반영·알림
         tasks.append(asyncio.create_task(ExecutionWatcher(app.state.redis).run_forever()))
     tasks.append(asyncio.create_task(edu.match_forever(app.state, settings.kis_replay_interval_sec)))  # 지정가 체결
+    tasks.append(asyncio.create_task(monitor_price_alerts(app.state, settings.kis_replay_interval_sec)))
     if app.state.public_stocks.enabled:
         tasks.append(asyncio.create_task(_sync_default_history(app.state.public_stocks)))
     if settings.market_source == "kiwoom":
@@ -104,6 +106,7 @@ app.include_router(edu.router)
 app.include_router(health.router)
 app.include_router(market.router)
 app.include_router(stocks.router)
+app.include_router(price_alerts.router)
 app.include_router(strategies.router)
 app.include_router(timemachine.router)
 app.include_router(trading.router)

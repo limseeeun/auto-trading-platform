@@ -35,6 +35,7 @@ def init_db(retries: int = 30, delay: float = 2.0) -> None:
     from app.auth import models as _a  # noqa: F401 - 테이블 등록
     from app.edu import models as _e  # noqa: F401
     from app.history import models as _h  # noqa: F401
+    from app.price_alerts import models as _p  # noqa: F401
     from app.strategy import models  # noqa: F401
     from app.trading import models as _t  # noqa: F401
 
