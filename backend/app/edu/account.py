@@ -370,6 +370,85 @@ def snapshot(s: Session, user_id: int, prices: dict[str, dict]) -> dict:
     }
 
 
+def portfolio_analysis(snap: dict, master: dict[str, dict] | None = None) -> dict:
+    """계좌 스냅샷으로 현재 포트폴리오 비중과 집중도를 계산한다.
+
+    비중의 분모는 현금을 포함한 총자산이다. 종목이 없는 계좌도 동일한 응답
+    형태를 반환해 프론트에서 별도 예외 처리 없이 안내할 수 있게 한다.
+    """
+    master = master or {}
+    equity = max(float(snap.get("equity") or 0), 0)
+
+    def weight(value: float) -> float:
+        return round(value / equity * 100, 2) if equity else 0.0
+
+    stocks = []
+    sectors: dict[str, float] = {}
+    unrealized_pnl = 0.0
+    for pos in snap.get("positions", []):
+        value = float(pos.get("value") or 0)
+        pnl = float(pos.get("pnl") or 0)
+        sector = master.get(pos["symbol"], {}).get("sector") or "기타"
+        unrealized_pnl += pnl
+        sectors[sector] = sectors.get(sector, 0) + value
+        stocks.append(
+            {
+                "symbol": pos["symbol"],
+                "name": pos.get("name") or pos["symbol"],
+                "sector": sector,
+                "value": round(value),
+                "weight_pct": weight(value),
+                "pnl": round(pnl),
+                "return_pct": pos.get("return_pct", 0),
+            }
+        )
+    stocks.sort(key=lambda row: row["value"], reverse=True)
+    sector_rows = sorted(
+        (
+            {"sector": name, "value": round(value), "weight_pct": weight(value)}
+            for name, value in sectors.items()
+        ),
+        key=lambda row: row["value"],
+        reverse=True,
+    )
+    max_weight = stocks[0]["weight_pct"] if stocks else 0.0
+    if not stocks:
+        risk = {
+            "level": "neutral",
+            "label": "보유 없음",
+            "message": "종목을 매수하면 현재 자산 배분과 집중 위험을 분석해 드려요.",
+        }
+    elif max_weight >= 50:
+        risk = {
+            "level": "danger",
+            "label": "집중 위험",
+            "message": "한 종목 비중이 50% 이상이에요. 여러 종목으로 나누는 연습을 해보세요.",
+        }
+    elif max_weight >= 30:
+        risk = {
+            "level": "caution",
+            "label": "집중 주의",
+            "message": "한 종목 비중이 30% 이상이에요. 추가 매수 전에 전체 비중을 확인하세요.",
+        }
+    else:
+        risk = {"level": "good", "label": "분산 양호", "message": "현재 한 종목에 지나치게 집중된 상태는 아니에요."}
+    return {
+        "equity": round(equity),
+        "cash": round(float(snap.get("cash") or 0)),
+        "stock_value": round(float(snap.get("stock_value") or 0)),
+        "cash_weight_pct": weight(float(snap.get("cash") or 0)),
+        "stock_weight_pct": weight(float(snap.get("stock_value") or 0)),
+        "unrealized_pnl": round(unrealized_pnl),
+        "realized_pnl": round(float(snap.get("realized_pnl") or 0)),
+        "position_count": len(stocks),
+        "sector_count": len(sector_rows),
+        "max_stock_weight_pct": max_weight,
+        "concentration": risk,
+        "stocks": stocks,
+        "sectors": sector_rows,
+    }
+
+
 def symbols(s: Session, user_id: int) -> list[str]:
     """평가·표시에 시세가 필요한 종목 (보유 + 미체결 + 최근 거래)"""
     held = [

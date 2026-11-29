@@ -98,6 +98,17 @@ async def get_account(request: Request, svc: StocksDep, s: SessionDep, user: Cur
     return account.snapshot(s, user["id"], await _prices(request, request.app.state.public_stocks, svc, s, user["id"]))
 
 
+@router.get("/account/portfolio")
+async def get_portfolio(request: Request, svc: StocksDep, s: SessionDep, user: CurrentUser):
+    """가상계좌의 현재 종목·업종 비중과 집중 위험을 반환한다."""
+    pending = sorted({o.symbol for o in account.open_orders(s, user["id"])})
+    await match_symbols(request.app.state, svc, s, pending, user["id"])
+    snap = account.snapshot(
+        s, user["id"], await _prices(request, request.app.state.public_stocks, svc, s, user["id"])
+    )
+    return account.portfolio_analysis(snap, await svc.master())
+
+
 async def _trade_history_rows(
     svc: StockService,
     s,
