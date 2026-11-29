@@ -1,11 +1,11 @@
 """타임머신 트레이딩 API (과거 시세, 자동 백테스트, 직접 매매 세션)"""
 
 import json
-from datetime import date
+from datetime import date, timedelta
 from typing import Annotated, Literal
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -23,6 +23,7 @@ from app.stocks.service import StockNotFound
 from app.strategy.indicators import chart_series, clean
 from app.strategy.schemas import Condition
 from app.timemachine import session as tm
+from app.timemachine.review import ReviewConfig, review
 
 router = APIRouter(tags=["time-machine"])
 SessionDep = Annotated[Session, Depends(get_session)]
@@ -271,4 +272,35 @@ async def finish_session(sid: str, request: Request, s: SessionDep, user: Curren
     bars = _bars_or_404(s, st["symbol"])
     result = tm.finish(st, bars)
     await _save(request, st)
+    result["review"] = await _review(st, bars)  # 거래 복기 리포트 (GET .../review 와 같은 내용)
     return result
+
+
+# ---------- 거래 복기 리포트 ----------
+async def _review(st: dict, bars: list[dict], cfg: ReviewConfig | None = None) -> dict:
+    """세션의 매매 기록을 그 시점까지의 일봉·공시로 분석한다 (미래 시세는 쓰지 않음)"""
+    start = bars[st["start_index"]]["date"]
+    end = bars[st["cursor"]]["date"]
+    events = await _events(st["symbol"], date.fromisoformat(start) - timedelta(days=7), date.fromisoformat(end))
+    result = review(st["trades"], bars, events, st["initial_cash"], end_date=end, cfg=cfg)
+    result.update(session_id=st["id"], symbol=st["symbol"], name=st["name"], period={"start": start, "end": end})
+    return result
+
+
+@router.get("/timemachine/sessions/{sid}/review")
+async def review_session(
+    sid: str,
+    request: Request,
+    s: SessionDep,
+    user: CurrentUser,
+    stop_loss_pct: Annotated[float, Query(gt=0, le=50)] = 7.0,
+    concentration_pct: Annotated[float, Query(gt=0, le=100)] = 50.0,
+):
+    """거래 복기 리포트: 추격 매수, 손절 기준 미준수, 뉴스 영향 매수, 자금 과도 집중
+
+    진행 중인 세션도 지금 날짜까지의 매매로 분석한다. 손절선·집중 기준은 쿼리로 바꿀 수 있다.
+    """
+    st = await _load(request, sid, user)
+    bars = _bars_or_404(s, st["symbol"])
+    cfg = ReviewConfig(stop_loss_pct=stop_loss_pct, concentration_pct=concentration_pct)
+    return await _review(st, bars, cfg)

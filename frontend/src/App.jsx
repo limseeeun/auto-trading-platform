@@ -61,7 +61,8 @@ function Dashboard({ username, theme, onTheme }) {
   const onAlert = useCallback(
     (a) => {
       setAlerts((prev) => [a, ...prev].slice(0, 50))
-      if (voice && (a.type === 'order' || a.level === 'high')) speak(speechText(a))
+      // 음성은 주문 체결과 '경고' 이상 이상거래만 (주의 등급은 화면에만)
+      if (voice && (a.type === 'order' || ['warning', 'danger', 'high'].includes(a.level))) speak(speechText(a))
     },
     [voice],
   )

@@ -167,7 +167,8 @@ npm run dev     # http://localhost:5173
 | GET / POST | `/backtest/presets`, `/backtest` | 대표 전략 / 자동 백테스트 |
 | POST | `/timemachine/sessions` | 직접 매매 세션 시작 (과거 날짜로 이동) |
 | GET | `/timemachine/sessions/{id}` | 현재 날짜까지의 차트·계좌 |
-| POST | `/timemachine/sessions/{id}/step`, `/order`, `/finish` | 시간 진행 / 주문 / 종료 후 결과 비교 |
+| POST | `/timemachine/sessions/{id}/step`, `/order`, `/finish` | 시간 진행 / 주문 / 종료 후 결과 비교 (+ 거래 복기 리포트) |
+| GET | `/timemachine/sessions/{id}/review` | 거래 복기 리포트: 추격 매수·손절 미준수·뉴스 영향 매수·자금 과도 집중 ([설명](docs/review-report.md)) |
 | GET / PUT | `/trading/kiwoom/settings` | 실거래 설정 (모의·실전 서버, 1회 주문 한도, 일일 손실 한도) |
 | POST | `/trading/kiwoom/activate`, `/deactivate` | 실거래 켜기(확인 문구) / 긴급 정지 |
 | GET | `/trading/kiwoom/account` | 키움 계좌 잔고·보유 종목·오늘 손실 |

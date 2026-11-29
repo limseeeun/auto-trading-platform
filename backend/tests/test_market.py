@@ -23,6 +23,22 @@ def test_mock_source_injects_anomalies():
     assert max(t["volume"] for t in ticks) >= 250  # 거래량 급증 이벤트 포함
 
 
+def test_mock_source_pattern_scenes():
+    """세력 패턴 장면: 대량 호가가 3틱 유지되다 사라지거나, 가격 그대로 비슷한 대량 거래가 3번 반복"""
+    src = MockSource(symbols={"005930": ("삼성전자", 70000)}, anomaly_rate=0, seed=2, pattern_rate=1.0)
+    ticks = [src.next_ticks()[0] for _ in range(5)]
+    walls = [max(t["bid_size"], t["ask_size"]) >= 2800 for t in ticks]
+    washes = [t["volume"] >= 350 for t in ticks]
+    assert walls[:4] == [True, True, True, False] or washes == [True, False, True, False, True]
+    assert max(t["price"] for t in ticks) / min(t["price"] for t in ticks) < 1.01  # 가격은 거의 그대로
+
+
+def test_mock_source_without_patterns_is_unchanged():
+    a = MockSource(seed=5, pattern_rate=0).next_ticks()
+    b = MockSource(seed=5).next_ticks()
+    assert [t["price"] for t in a] == [t["price"] for t in b]
+
+
 def test_unknown_source():
     with pytest.raises(ValueError):
         create_source("nope")
