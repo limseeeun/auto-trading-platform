@@ -134,7 +134,15 @@ def client(sqlite_db, fake_redis, monkeypatch):
         ]
 
     async def master(self):
-        return [{"code": "005930", "name": "삼성전자", "market": "KOSPI", "sector": "전기·전자"}]
+        return [
+            {
+                "code": "005930",
+                "name": "삼성전자",
+                "market": "KOSPI",
+                "sector": "전기·전자",
+                "warning": None,
+            }
+        ]
 
     monkeypatch.setattr(PublicStockClient, "latest", latest)
     monkeypatch.setattr(PublicStockClient, "daily", daily)
