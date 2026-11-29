@@ -84,6 +84,42 @@ async def browse(
     return await public_quotes(request.app.state.public_stocks, await svc.browse(market, sector or None, sort, limit))
 
 
+@router.get("/{code}/fundamentals")
+async def fundamentals(code: str, request: Request, svc: StocksDep):
+    """시가총액·PER/PBR·52주 최고/최저. 한국투자 실패 시 공공데이터 일봉으로 대체한다."""
+    try:
+        info = await svc.info(code)
+    except StockNotFound as e:
+        raise HTTPException(404, "없는 종목이에요") from e
+
+    try:
+        result = await request.app.state.kis_minutes.fundamentals(code)
+        if result:
+            return result
+    except Exception:
+        pass
+
+    bars = []
+    public = request.app.state.public_stocks
+    if public.enabled:
+        try:
+            end = date.today()
+            bars = await public.daily(code, end - timedelta(days=370), end)
+        except PublicDataError:
+            pass
+    highs = [bar["high"] for bar in bars if bar.get("high")]
+    lows = [bar["low"] for bar in bars if bar.get("low")]
+    market_cap = info.get("cap") if svc.status()["source"] != "mock" else None
+    return {
+        "market_cap": market_cap or None,
+        "per": None,
+        "pbr": None,
+        "high_52w": max(highs) if highs else None,
+        "low_52w": min(lows) if lows else None,
+        "source": "public_data" if bars else "unavailable",
+    }
+
+
 @router.get("/{code}")
 async def detail(code: str, request: Request, svc: StocksDep):
     try:

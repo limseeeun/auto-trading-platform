@@ -163,6 +163,10 @@ def test_edu_api(client, fake_redis):
     assert stock["price"] == 79600 and stock["source"] == "public_data"
     bars = client.get("/stocks/005930/daily?limit=5").json()
     assert len(bars) == 2 and bars[-1]["source"] == "public_data"
+    fundamentals = client.get("/stocks/005930/fundamentals").json()
+    assert fundamentals["source"] == "public_data"
+    assert fundamentals["high_52w"] == 80000 and fundamentals["low_52w"] == 78000
+    assert fundamentals["per"] is None and fundamentals["pbr"] is None
 
     assert client.post("/edu/lessons/u1-l2/complete", json={"correct": 3, "total": 3}).status_code == 409
     r = client.post("/edu/lessons/u1-l1/complete", json={"correct": 3, "total": 3}).json()

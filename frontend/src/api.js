@@ -101,6 +101,7 @@ export const api = {
     return request(`/stocks/browse?${query}`)
   },
   stock: (code) => request(`/stocks/${code}`),
+  stockFundamentals: (code) => request(`/stocks/${code}/fundamentals`),
   stockDaily: (code, limit = 120) => request(`/stocks/${code}/daily?limit=${limit}`),
   history: (symbol, start, end) => request(`/history/${symbol}?start=${start}&end=${end}`),
   historyEvents: (symbol, start, end) => {

@@ -331,6 +331,16 @@ fieldset.plain { border: none; padding: 0; margin: 0; min-width: 0; }
 .small-btn { padding: 3px 10px; font-size: 12px; }
 .ind-card small { display: block; margin-top: 2px; font-size: 11px; }
 
+/* 종목 기본정보 */
+.fundamentals-wrap { margin-top: 12px; padding: 11px; border: 1px solid var(--line); border-radius: 11px; background: var(--card-2); }
+.fundamentals-head { display: flex; justify-content: space-between; gap: 8px; align-items: center; margin-bottom: 8px; }
+.fundamentals-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 7px; }
+.fundamentals-grid > div { min-width: 0; padding: 8px; border-radius: 8px; background: var(--card); cursor: help; }
+.fundamentals-grid span { display: block; color: var(--muted); font-size: 11px; margin-bottom: 3px; }
+.fundamentals-grid b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fundamentals-note { margin: 7px 0 0; font-size: 11px; }
+@media (max-width: 700px) { .fundamentals-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
 /* ---------- 용어 설명 (주문 영역) ---------- */
 .practice-grid .term { border-bottom: 1px dashed #8d80f7; cursor: help; }
 .practice-grid [data-explain]:hover .term, .practice-grid .term:hover { color: var(--accent-text); }
