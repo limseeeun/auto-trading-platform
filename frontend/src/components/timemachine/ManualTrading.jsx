@@ -2,10 +2,12 @@ import { useEffect, useRef, useState } from 'react'
 import { ClipboardCheck } from 'lucide-react'
 import { api } from '../../api.js'
 import { fmtNum, fmtPct, fmtWon, pctClass } from '../../format.js'
+import { usd } from '../overseas/fx.js'
 import DailyChart, { EquityChart } from './DailyChart.jsx'
 import MarketEvents from './MarketEvents.jsx'
 import ReviewReport, { ReviewModal } from './ReviewReport.jsx'
 import { periodLabel, sessionRange } from './overseasRange.js'
+import { tripReady } from './setupCheck.js'
 import SymbolSearch from './SymbolSearch.jsx'
 
 const SPEEDS = [
@@ -29,6 +31,8 @@ function Setup({ symbols, onStart, market = 'domestic' }) {
   const [date, setDate] = useState(market === 'overseas' ? '' : '2024-06-03')
   const [cash, setCash] = useState(market === 'overseas' ? 100000 : 10000000)
   const [err, setErr] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const check = tripReady({ symbol, date, cash, min, max })
 
   useEffect(() => {
     if (market !== 'overseas' || !symbol) return
@@ -43,10 +47,14 @@ function Setup({ symbols, onStart, market = 'domestic' }) {
   }, [market, symbol])
 
   const start = async () => {
+    if (!check.ok || busy) return
+    setBusy(true)
+    setErr(null)
     try {
       onStart(await api.tmCreate({ symbol, start_date: date, initial_cash: Number(cash), market }))
     } catch (e) {
       setErr(e.message)
+      setBusy(false) // 성공하면 화면이 바뀌므로 실패했을 때만 다시 누를 수 있게
     }
   }
 
@@ -65,12 +73,14 @@ function Setup({ symbols, onStart, market = 'domestic' }) {
         </label>
         <label>
           초기 자금({market === 'overseas' ? '달러' : '원'})
-          <input type="number" step={market === 'overseas' ? 10000 : 1000000} value={cash} onChange={(e) => setCash(e.target.value)} />
+          <input type="number" min="1" step={market === 'overseas' ? 10000 : 1000000} value={cash} onChange={(e) => setCash(e.target.value)} />
         </label>
-        <label>
-          &nbsp;
-          <button className="btn btn-primary" onClick={start}>타임머신 출발</button>
-        </label>
+      </div>
+      <div className="form-actions">
+        <span className="muted small">{check.ok ? '' : check.reason}</span>
+        <button className="btn btn-primary" onClick={start} disabled={!check.ok || busy}>
+          {busy ? '출발 준비 중...' : '타임머신 출발'}
+        </button>
       </div>
       {market === 'overseas' && bounds?.period && (
         <p className="muted small">실제 일봉 {bounds.period} · 시작일은 {bounds.min} ~ {bounds.max} 사이에서 고를 수 있어요</p>
@@ -183,7 +193,7 @@ export default function ManualTrading({ symbols, market = 'domestic' }) {
   const a = view.account
   const maxBuy = Math.floor(a.cash / (view.price * (market === 'overseas' ? 1.0025 : 1.00015)))
   const points = view.trades.map((t) => ({ date: t.date, side: t.side, price: t.price }))
-  const money = (value) => market === 'overseas' ? `$${fmtNum(value)}` : fmtWon(value)
+  const money = (value) => market === 'overseas' ? usd(value) : fmtWon(value)
 
   return (
     <div className="tm-play">
