@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react'
 import { api } from '../../api.js'
-import { fmtNum, fmtPct, fmtWon, pctClass, toApiConditions, toFormCondition } from '../../format.js'
+import { fmtPct, fmtWon, pctClass, toApiConditions, toFormCondition } from '../../format.js'
+import { usd } from '../overseas/fx.js'
 import { ConditionList, emptyCond } from '../ConditionEditor.jsx'
 import DailyChart, { EquityChart } from './DailyChart.jsx'
 import MarketEvents from './MarketEvents.jsx'
 import { backtestRange, periodLabel } from './overseasRange.js'
+import { backtestReady } from './setupCheck.js'
 import SymbolSearch from './SymbolSearch.jsx'
 
 function Metric({ label, value, cls = '' }) {
@@ -34,6 +36,7 @@ export default function Backtest({ symbols, market = 'domestic' }) {
   const [events, setEvents] = useState([])
   const [range, setRange] = useState(null) // 해외: 조회 가능한 실제 일봉 기간
   const set =(patch) => setForm((f) => ({ ...f, ...patch }))
+  const check = backtestReady({ ...form, min: range?.min, max: range?.max })
 
   useEffect(() => {
     api.backtestPresets().then(setPresets).catch(() => {})
@@ -57,6 +60,7 @@ export default function Backtest({ symbols, market = 'domestic' }) {
     set({ buy: p.buy_conditions.map(toFormCondition), sell: p.sell_conditions.map(toFormCondition) })
 
   const run = async () => {
+    if (!check.ok || loading) return
     setLoading(true)
     setErr(null)
     try {
@@ -85,7 +89,7 @@ export default function Backtest({ symbols, market = 'domestic' }) {
 
   const m = result?.metrics
   const beat = m && m.total_return_pct - m.buy_and_hold_pct
-  const money = (value) => market === 'overseas' ? `$${fmtNum(value)}` : fmtWon(value)
+  const money = (value) => market === 'overseas' ? usd(value) : fmtWon(value)
 
   return (
     <div className="bt-grid">
@@ -117,15 +121,15 @@ export default function Backtest({ symbols, market = 'domestic' }) {
             </label>
             <label>
               초기 자금({market === 'overseas' ? '달러' : '원'})
-              <input type="number" step={market === 'overseas' ? 10000 : 1000000} value={form.initial_cash} onChange={(e) => set({ initial_cash: e.target.value })} />
+              <input type="number" min="1" step={market === 'overseas' ? 10000 : 1000000} value={form.initial_cash} onChange={(e) => set({ initial_cash: e.target.value })} />
             </label>
             <label>
               익절 %
-              <input type="number" placeholder="없음" value={form.take_profit_pct} onChange={(e) => set({ take_profit_pct: e.target.value })} />
+              <input type="number" min="0" placeholder="없음" value={form.take_profit_pct} onChange={(e) => set({ take_profit_pct: e.target.value })} />
             </label>
             <label>
               손절 %
-              <input type="number" placeholder="없음" value={form.stop_loss_pct} onChange={(e) => set({ stop_loss_pct: e.target.value })} />
+              <input type="number" min="0" placeholder="없음" value={form.stop_loss_pct} onChange={(e) => set({ stop_loss_pct: e.target.value })} />
             </label>
           </div>
           {market === 'overseas' && range?.period && (
@@ -137,10 +141,11 @@ export default function Backtest({ symbols, market = 'domestic' }) {
           <ConditionList conditions={form.sell} onChange={(sell) => set({ sell })} />
           <div className="form-actions">
             <span className="muted small">종가 체결 · 거래비용 {market === 'overseas' ? '0.25%' : '0.015%'}</span>
-            <button className="btn btn-primary" onClick={run} disabled={loading}>
+            <button className="btn btn-primary" onClick={run} disabled={!check.ok || loading}>
               {loading ? '계산 중...' : '백테스트 실행'}
             </button>
           </div>
+          {!check.ok && <p className="muted small">{check.reason}</p>}
           {err && <p className="msg-err">{err}</p>}
         </div>
       </section>

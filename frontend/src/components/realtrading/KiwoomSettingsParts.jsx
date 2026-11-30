@@ -2,7 +2,7 @@
 //   useSettingsForm: 서버·한도 입력값, 검사, 저장 (kwSaveSettings)
 //   EnvPicker / RiskLimitsFields: 서버 선택, 위험 제한 4칸 입력
 //   useLiveActivation + ActivationForm: 확인 문구 → 위험 고지 창 → 활성화 (kwActivate, 긴급 정지 처리)
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { api } from '../../api.js'
 import ConfirmDialog from '../common/ConfirmDialog.jsx'
 import RiskNotice from '../common/RiskNotice.jsx'
@@ -10,6 +10,8 @@ import { useKillSwitch } from '../common/killSwitch.js'
 import { apiErrorText } from '../common/orderErrors.js'
 import { allConsented, emptyConsent, liveConfirmLabel, liveNoticeVariant } from '../common/riskConsent.js'
 import { ENV_LABEL, RISK_RANGE, riskSettingsProblem, settingsDirty, settingsToForm, toSettingsBody } from './logic.js'
+import { digitsOnly, koreanWon, reformatWithCaret, withCommas } from './numberInput.js'
+import './RiskLimitsFields.css'
 
 // 설정 입력값. onMessage({ ok, text })로 저장 결과를 알린다
 export function useSettingsForm(settings, onChange, onMessage) {
@@ -54,32 +56,74 @@ export function EnvPicker({ form, setForm, enabled }) {
   )
 }
 
+// 금액 입력칸: 화면에는 '1,000,000', 폼 값은 쉼표 없는 숫자 문자열. 쉼표가 생기거나 사라져도 커서는 같은 숫자 뒤에 둔다
+function AmountInput({ value, onChange, ...rest }) {
+  const ref = useRef(null)
+  const caret = useRef(null) // 다음 렌더 뒤에 놓을 커서 위치
+  useLayoutEffect(() => {
+    if (caret.current == null || document.activeElement !== ref.current) return
+    ref.current.setSelectionRange(caret.current, caret.current)
+    caret.current = null
+  })
+  const change = (e) => {
+    const next = reformatWithCaret(e.target.value, e.target.selectionStart)
+    caret.current = next.caret
+    onChange(next.digits)
+  }
+  // 쉼표 바로 뒤에서 지우기 → 쉼표가 아니라 앞 숫자를 지운다 (Delete 키는 반대 방향)
+  const keyDown = (e) => {
+    const el = e.currentTarget
+    if (el.selectionStart !== el.selectionEnd) return
+    const at = el.selectionStart
+    if (e.key === 'Backspace' && el.value[at - 1] === ',') el.setSelectionRange(at - 1, at - 1)
+    if (e.key === 'Delete' && el.value[at] === ',') el.setSelectionRange(at + 1, at + 1)
+  }
+  return (
+    <input {...rest} ref={ref} type="text" inputMode="numeric" autoComplete="off"
+      value={withCommas(value)} onChange={change} onKeyDown={keyDown} />
+  )
+}
+
+// 위험 제한 한 칸: 한 줄 라벨 + 입력칸(안쪽 오른쪽에 단위) + 아래 보조 문구
+function LimitField({ label, title, unit, hint, children }) {
+  return (
+    <label className="rt-limit" title={title}>
+      <span className="rt-limit-label">{label}</span>
+      <span className="rt-limit-input">
+        {children}
+        <span className="rt-limit-unit" aria-hidden>{unit}</span>
+      </span>
+      <span className="rt-limit-hint">{hint}</span>
+    </label>
+  )
+}
+
 // 위험 제한 4칸 (1회 주문 한도, 하루 손실 한도, 한 종목 최대 비중, 하루 최대 주문 횟수)
+//   폼 값은 숫자(서버 값) 또는 쉼표 없는 숫자 문자열 → 기존 검사·dirty 판정·저장은 그대로
 export function RiskLimitsFields({ form, setForm, problem }) {
   const [pMin, pMax] = RISK_RANGE.max_position_pct
   const [dMin, dMax] = RISK_RANGE.max_daily_orders
-  const set = (k) => (e) => setForm({ ...form, [k]: e.target.value })
+  const setValue = (k) => (v) => setForm({ ...form, [k]: v })
+  const setInt = (k) => (e) => setForm({ ...form, [k]: digitsOnly(e.target.value) }) // 정수만
   return (
     <>
-      <div className="form-grid rt-limits">
-        <label>
-          1회 주문 한도(원)
-          <input type="number" min="10000" step="10000" value={form.max_order_amount} onChange={set('max_order_amount')} />
-        </label>
-        <label>
-          하루 손실 한도(원)
-          <input type="number" min="10000" step="10000" value={form.daily_loss_limit} onChange={set('daily_loss_limit')} />
-        </label>
-        <label title="한 종목이 추정 자산에서 차지할 수 있는 최대 비중이에요. 매수한 뒤의 비중으로 계산해요">
-          한 종목 최대 비중(%)
-          <input type="number" min={pMin} max={pMax} step="1" value={form.max_position_pct}
-            aria-invalid={problem?.startsWith('종목 비중') || undefined} onChange={set('max_position_pct')} />
-        </label>
-        <label title="직접 주문과 자동매매 주문을 합친 횟수예요. 막히거나 거부된 주문과 정정은 세지 않아요">
-          하루 최대 주문 횟수(회)
-          <input type="number" min={dMin} max={dMax} step="1" value={form.max_daily_orders}
-            aria-invalid={problem?.startsWith('하루 주문') || undefined} onChange={set('max_daily_orders')} />
-        </label>
+      <div className="rt-limits">
+        <div className="rt-limits-grid">
+          <LimitField label="1회 주문 한도" title="주문 한 번에 쓸 수 있는 최대 금액이에요" unit="원" hint={koreanWon(form.max_order_amount)}>
+            <AmountInput value={form.max_order_amount} onChange={setValue('max_order_amount')} aria-label="1회 주문 한도(원)" />
+          </LimitField>
+          <LimitField label="하루 손실 한도" title="오늘 손실이 이 금액에 닿으면 주문을 막고 실거래를 꺼요" unit="원" hint={koreanWon(form.daily_loss_limit)}>
+            <AmountInput value={form.daily_loss_limit} onChange={setValue('daily_loss_limit')} aria-label="하루 손실 한도(원)" />
+          </LimitField>
+          <LimitField label="종목당 최대 비중" title="한 종목이 추정 자산에서 차지할 수 있는 최대 비중이에요. 매수한 뒤의 비중으로 계산해요" unit="%" hint={`${pMin}~${pMax}%`}>
+            <input type="text" inputMode="numeric" autoComplete="off" value={form.max_position_pct ?? ''}
+              aria-label="한 종목 최대 비중(%)" aria-invalid={problem?.startsWith('종목 비중') || undefined} onChange={setInt('max_position_pct')} />
+          </LimitField>
+          <LimitField label="하루 주문 횟수" title="직접 주문과 자동매매 주문을 합친 횟수예요. 막히거나 거부된 주문과 정정은 세지 않아요" unit="회" hint={`${dMin}~${dMax}회`}>
+            <input type="text" inputMode="numeric" autoComplete="off" value={form.max_daily_orders ?? ''}
+              aria-label="하루 최대 주문 횟수(회)" aria-invalid={problem?.startsWith('하루 주문') || undefined} onChange={setInt('max_daily_orders')} />
+          </LimitField>
+        </div>
       </div>
       <p className="muted small">
         하루 손실이 한도에 닿으면 주문을 막고 실거래를 자동으로 꺼요. 종목 비중은 {pMin}~{pMax}%, 주문 횟수는 {dMin}~{dMax}회로 정할 수 있어요

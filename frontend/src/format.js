@@ -41,6 +41,18 @@ export function fmtDateTime(iso) {
   })
 }
 
+// 거래 기록용 짧은 날짜: 올해면 "11.30 19:52", 지난해 이전이면 "25.11.30" (now: 기준 시각, 테스트용)
+export function fmtShortDateTime(iso, now = new Date()) {
+  if (!iso) return '-'
+  const d = new Date(/[zZ]|[+-]dd:?dd$/.test(iso) ? iso : iso + 'Z')
+  if (Number.isNaN(d.getTime())) return '-'
+  const p2 = (n) => String(n).padStart(2, '0')
+  const md = `${p2(d.getMonth() + 1)}.${p2(d.getDate())}`
+  return d.getFullYear() === now.getFullYear()
+    ? `${md} ${p2(d.getHours())}:${p2(d.getMinutes())}`
+    : `${p2(d.getFullYear() % 100)}.${md}`
+}
+
 export function indicatorLabel(ind) {
   if (typeof ind === 'number') return String(ind)
   const meta = INDICATORS.find((i) => i.value === ind.name)

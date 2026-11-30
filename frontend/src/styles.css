@@ -594,7 +594,7 @@ input:focus, select:focus { outline: none; border-color: var(--accent); }
 .overseas-statuses { display: flex; align-items: stretch; gap: 8px; }
 .overseas-status, .overseas-rate { display: flex; flex-direction: column; justify-content: center; border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 14px; background: var(--card-2); font-weight: 700; }
 .overseas-status::before { content: '\25CF'; color: var(--muted); margin-right: 5px; }
-.overseas-status.open::before { color: var(--green); }
+.overseas-status.open::before { color: var(--ok); }
 .overseas-rate small { color: var(--muted); font-size: 10px; font-weight: 400; margin-top: 2px; }
 .overseas-notice { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: 12px; }
 .overseas-grid { display: grid; grid-template-columns: repeat(5, minmax(150px, 1fr)); gap: 12px; }
@@ -619,8 +619,8 @@ input:focus, select:focus { outline: none; border-color: var(--accent); }
 .overseas-order label { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 12px; }
 .overseas-order input { width: 100px; }
 .overseas-order > div { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 12px 0; }
-.overseas-order > div button { padding: 9px; border: 0; border-radius: var(--radius); color: #fff; background: var(--red); cursor: pointer; }
-.overseas-order > div button:last-child { background: var(--blue); }
+.overseas-order > div button { padding: 9px; border: 0; border-radius: var(--radius); color: #fff; background: var(--up); cursor: pointer; }
+.overseas-order > div button:last-child { background: var(--down); }
 .overseas-order > div button:disabled { opacity: .45; cursor: not-allowed; }
 .overseas-table h3 { margin: 0 0 12px; font-size: 15px; }
 .overseas-row { display: grid; grid-template-columns: 1fr repeat(3, auto); gap: 12px; padding: 9px 0; border-top: 1px solid var(--line); font-size: 12px; }

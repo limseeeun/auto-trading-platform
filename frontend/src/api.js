@@ -37,16 +37,58 @@ async function request(path, options = {}) {
   return res.status === 204 ? null : res.json()
 }
 
+// FastAPI 422 검증 오류의 필드 이름 → 화면 문장
+const FIELD_LABELS = {
+  symbol: '종목',
+  start_date: '시작일',
+  end_date: '종료일',
+  start: '시작일',
+  end: '종료일',
+  initial_cash: '초기 자금',
+  quantity: '수량',
+  price: '가격',
+  target_price: '목표 가격',
+}
+
+// 검증 오류 종류(pydantic type) → 사유 문장. 모르는 종류는 기본 문장
+function reasonText(type = '') {
+  if (type === 'missing' || type.endsWith('.missing')) return '입력해 주세요'
+  if (type.startsWith('date') || type.startsWith('datetime') || type.includes('.date')) return '날짜 형식이 아니에요'
+  if (type.startsWith('int') || type.startsWith('float') || type.includes('number') || type.includes('integer')) return '숫자를 입력해 주세요'
+  if (type.startsWith('greater_than') || type.includes('greater')) return '값이 너무 작아요'
+  if (type.startsWith('less_than') || type.includes('less')) return '값이 너무 커요'
+  if (type.startsWith('string_too_short')) return '너무 짧아요'
+  if (type.startsWith('string_too_long')) return '너무 길어요'
+  return '올바른 값이 아니에요'
+}
+
+// 422 detail 배열 → "종목: 입력해 주세요 · 시작일: 날짜 형식이 아니에요"
+function validationText(items) {
+  const lines = items.map((item) => {
+    const field = [...(item?.loc ?? [])].reverse().find((part) => typeof part === 'string' && part !== 'body' && part !== 'query')
+    const reason = reasonText(item?.type)
+    return field ? `${FIELD_LABELS[field] ?? field}: ${reason}` : reason
+  })
+  return [...new Set(lines)].join(' · ') || '입력값을 확인해 주세요'
+}
+
 // 에러 응답 → Error (docs/api-spec-trading-core.md 0번)
 //   detail이 객체 { code, message, ... }면 err.code·err.data를 담고 message는 detail.message
-//   그 밖(문자열, 검증 오류 배열)은 지금처럼 JSON 문자열을 message에 담는다
+//   detail이 문자열이면 그대로 message
+//   detail이 배열(FastAPI 422 검증 오류)이면 항목별 "필드: 사유" 한국어 문장, 원본 배열은 err.data
 export function apiError(res, body) {
   const d = body?.detail
   const coded = typeof d === 'object' && d !== null && !Array.isArray(d)
-  const message = coded ? (d.message ?? d.code ?? `${res.status}`) : d ? JSON.stringify(d) : `${res.status} ${res.statusText}`
+  let message
+  if (coded) message = d.message ?? d.code ?? `${res.status}`
+  else if (typeof d === 'string' && d) message = d
+  else if (Array.isArray(d)) message = validationText(d)
+  else message = d ? JSON.stringify(d) : `${res.status} ${res.statusText}`
   const err = new Error(message)
   if (coded) {
     err.code = d.code
+    err.data = d
+  } else if (Array.isArray(d)) {
     err.data = d
   }
   err.status = res.status

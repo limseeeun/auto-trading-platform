@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { Bell, Bot, Check, Download, Hand, TriangleAlert } from 'lucide-react'
 import { api } from '../../api.js'
-import { fmtDateTime, fmtNum, fmtPct, fmtWon, pctClass, tradeSource } from '../../format.js'
+import { fmtDateTime, fmtNum, fmtPct, fmtShortDateTime, fmtWon, pctClass, tradeSource } from '../../format.js'
 import AlertFeed from '../AlertFeed.jsx'
 import AnomalyPanel from '../AnomalyPanel.jsx'
 import ExplainPanel, { useExplain } from '../ExplainPanel.jsx'
@@ -11,6 +12,7 @@ import StockBrowser from './practice/StockBrowser.jsx'
 import StockDetail from './practice/StockDetail.jsx'
 import TradeBox from './practice/TradeBox.jsx'
 import PortfolioAnalysis from './practice/PortfolioAnalysis.jsx'
+import { tradeFilterError } from './practice/trade.js'
 
 // 가상계좌 모의투자: 종목을 골라 호가창을 보며 지정가·시장가 주문, 같은 화면에서 자동매매 전략 등록
 // symbols: 실시간 시세를 받는 종목 (자동매매 전략은 이 종목들에서만 돈다)
@@ -28,6 +30,9 @@ export default function Practice({ onBadge, symbols = [], alerts = [], anomalies
   const [tradeRows, setTradeRows] = useState(null)
   const [tradeError, setTradeError] = useState(null)
   const [tradeLoading, setTradeLoading] = useState(false)
+  const [csvBusy, setCsvBusy] = useState(false)
+  const [csvError, setCsvError] = useState(null)
+  const filterError = tradeFilterError(tradeFilters)
   const explain = useExplain() // 차트·호가창·주문·자동매매의 점선 밑줄 용어 → 차트 아래 패널
   const openIds = useRef(null) // 직전에 본 미체결 주문 (사라지면 체결 알림)
 
@@ -70,12 +75,13 @@ export default function Practice({ onBadge, symbols = [], alerts = [], anomalies
   )
   const loadWatch = useCallback(() => api.eduWatchlist().then((items) => setWatch({ items })).catch(() => {}), [])
   const loadTrades = useCallback(async (filters = tradeFilters) => {
+    if (tradeFilterError(filters)) return // 기간이 뒤집혀 있으면 조회하지 않고 화면 안내만
     setTradeLoading(true)
     try {
       setTradeRows(await api.eduTrades(filters))
       setTradeError(null)
     } catch (e) {
-      setTradeError(e.message.replace(/^"|"$/g, ''))
+      setTradeError(e.message)
     } finally {
       setTradeLoading(false)
     }
@@ -148,7 +154,7 @@ export default function Practice({ onBadge, symbols = [], alerts = [], anomalies
       forget(await api.eduCancelOrder(id))
       setMsg({ ok: true, text: '미체결 주문을 취소했어요' })
     } catch (e) {
-      setMsg({ ok: false, text: e.message.replace(/^"|"$/g, '') })
+      setMsg({ ok: false, text: e.message })
     }
   }
 
@@ -166,6 +172,9 @@ export default function Practice({ onBadge, symbols = [], alerts = [], anomalies
   }
 
   const exportTrades = async () => {
+    if (filterError || csvBusy) return
+    setCsvBusy(true)
+    setCsvError(null)
     try {
       const blob = await api.eduTradesCsv(tradeFilters)
       const url = URL.createObjectURL(blob)
@@ -175,7 +184,9 @@ export default function Practice({ onBadge, symbols = [], alerts = [], anomalies
       link.click()
       URL.revokeObjectURL(url)
     } catch (e) {
-      setTradeError(e.message.replace(/^"|"$/g, ''))
+      setCsvError(e.message)
+    } finally {
+      setCsvBusy(false)
     }
   }
 
@@ -305,14 +316,14 @@ export default function Practice({ onBadge, symbols = [], alerts = [], anomalies
           <ul className="missions">
             {ms.map((m) => (
               <li key={m.id} className={m.done ? 'done' : ''}>
-                <span className="check">{m.done ? '✓' : ''}</span>
+                <span className="check">{m.done && <Check size={13} strokeWidth={3} aria-hidden />}</span>
                 <div><b>{m.title}</b><p className="muted small">{m.hint}</p></div>
               </li>
             ))}
           </ul>
         </section>
 
-        <section className="card">
+        <section className="card trade-log-card">
           <div className="card-head"><h2>거래 기록</h2><span className="muted small">최대 200건</span></div>
           <div className="trade-history-tools">
             <label><span>시작일</span><input type="date" value={tradeFilters.start} onChange={(e) => setTradeFilters((f) => ({ ...f, start: e.target.value }))} /></label>
@@ -320,24 +331,36 @@ export default function Practice({ onBadge, symbols = [], alerts = [], anomalies
             <label><span>종목코드</span><input value={tradeFilters.symbol} maxLength={6} placeholder="005930" onChange={(e) => setTradeFilters((f) => ({ ...f, symbol: e.target.value.replace(/\D/g, '') }))} /></label>
             <label><span>매매</span><select value={tradeFilters.side} onChange={(e) => setTradeFilters((f) => ({ ...f, side: e.target.value }))}><option value="">전체</option><option value="buy">매수</option><option value="sell">매도</option></select></label>
             <label><span>경로</span><select value={tradeFilters.source} onChange={(e) => setTradeFilters((f) => ({ ...f, source: e.target.value }))}><option value="">전체</option><option value="manual">직접 주문</option><option value="auto">자동매매</option></select></label>
-            <div className="trade-history-actions"><button className="btn" onClick={() => loadTrades()} disabled={tradeLoading}>조회</button><button className="btn btn-ghost" onClick={resetTradeFilters}>초기화</button><button className="btn btn-ghost" onClick={exportTrades}>CSV</button></div>
           </div>
+          <div className="trade-history-actions"><button className="btn" onClick={() => loadTrades()} disabled={tradeLoading || !!filterError}>조회</button><button className="btn btn-ghost" onClick={resetTradeFilters}>초기화</button><button className="btn btn-ghost btn-icon" onClick={exportTrades} disabled={csvBusy || !!filterError}><Download size={14} aria-hidden />{csvBusy ? '내려받는 중...' : 'CSV 내려받기'}</button></div>
+          {filterError && <p className="msg-err small">{filterError}</p>}
           {tradeError && <p className="msg-err small">거래내역을 불러오지 못했어요: {tradeError}</p>}
+          {csvError && <p className="msg-err small">CSV를 내려받지 못했어요: {csvError}</p>}
           {tradeLoading && tradeRows == null ? <p className="empty">거래 기록 불러오는 중...</p> : (tradeRows ?? account.trades).length === 0 ? <p className="empty">조건에 맞는 거래 기록이 없어요</p> : (
-            <div className="scroll">
-              <table className="table">
+            <div className="scroll trade-log-scroll">
+              <table className="table trade-log">
+                <thead>
+                  <tr><th>날짜</th><th>종목</th><th>구분</th><th className="r">수량</th><th className="r">가격</th><th className="r">실현손익</th><th><span className="sr-only">경로</span></th></tr>
+                </thead>
                 <tbody>
-                  {(tradeRows ?? account.trades).map((t) => (
-                    <tr key={t.id}>
-                      <td className="muted num">{fmtDateTime(t.created_at)}</td>
-                      <td>{t.name}</td>
-                      <td className={t.side === 'buy' ? 'up' : 'down'}>{t.side === 'buy' ? '매수' : '매도'}</td>
-                      <td className="r num">{fmtNum(t.quantity)}주</td>
-                      <td className="r num">{fmtNum(t.price)}</td>
-                      <td className={`r num ${pctClass(t.realized_pnl)}`}>{t.realized_pnl == null ? '' : `${t.realized_pnl > 0 ? '+' : ''}${fmtNum(t.realized_pnl)}`}</td>
-                      <td title={tradeSource(t).title}>{tradeSource(t).auto ? <span className="tag source-tag">{tradeSource(t).label}</span> : <span className="muted small">{tradeSource(t).label}</span>}</td>
-                    </tr>
-                  ))}
+                  {(tradeRows ?? account.trades).map((t) => {
+                    const src = tradeSource(t)
+                    return (
+                      <tr key={t.id}>
+                        <td className="tl-date muted num" title={fmtDateTime(t.created_at)}>{fmtShortDateTime(t.created_at)}</td>
+                        <td className="tl-name" title={t.name}>{t.name}</td>
+                        <td className={`tl-side ${t.side === 'buy' ? 'up' : 'down'}`}>{t.side === 'buy' ? '매수' : '매도'}</td>
+                        <td className="tl-qty r num">{fmtNum(t.quantity)}주</td>
+                        <td className="tl-price r num">{fmtNum(t.price)}</td>
+                        <td className={`tl-pnl r num ${pctClass(t.realized_pnl)}`}>{t.realized_pnl == null ? '' : `${t.realized_pnl > 0 ? '+' : ''}${fmtNum(t.realized_pnl)}`}</td>
+                        <td className="tl-src">
+                          <span className={`source-badge ${src.auto ? 'auto' : ''}`} title={src.title} role="img" aria-label={src.title}>
+                            {src.auto ? <Bot size={12} aria-hidden /> : <Hand size={12} aria-hidden />}
+                          </span>
+                        </td>
+                      </tr>
+                    )
+                  })}
                 </tbody>
               </table>
             </div>
@@ -349,11 +372,11 @@ export default function Practice({ onBadge, symbols = [], alerts = [], anomalies
 
       <div className="practice-folds">
         <details className="beginner-fold card">
-          <summary><span>🔔 실시간 알림</span><small>{alerts.length ? `${fmtNum(alerts.length)}건 · ` : ''}클릭해서 펼치기</small></summary>
+          <summary><span><Bell size={15} aria-hidden /> 실시간 알림</span><small>{alerts.length ? `${fmtNum(alerts.length)}건 · ` : ''}클릭해서 펼치기</small></summary>
           <div className="beginner-fold-body"><AlertFeed alerts={alerts} /></div>
         </details>
         <details className="beginner-fold card">
-          <summary><span>⚠️ AI 이상거래 탐지</span><small>{anomalies.length ? `${fmtNum(anomalies.length)}건 · ` : ''}클릭해서 펼치기</small></summary>
+          <summary><span><TriangleAlert size={15} aria-hidden /> AI 이상거래 탐지</span><small>{anomalies.length ? `${fmtNum(anomalies.length)}건 · ` : ''}클릭해서 펼치기</small></summary>
           <div className="beginner-fold-body"><AnomalyPanel anomalies={anomalies} onSelect={select} /></div>
         </details>
       </div>

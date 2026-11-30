@@ -18,7 +18,7 @@ describe('통화 표시', () => {
     expect(isOverseas()).toBe(false)
   })
   it('달러는 $, 원은 원', () => {
-    expect(moneyFormatter(true)(1234.5)).toBe('$1,234.5')
+    expect(moneyFormatter(true)(1234.5)).toBe('$1,234.50')
     expect(moneyFormatter(false)(182000)).toBe('182,000원')
   })
 })
@@ -97,7 +97,7 @@ describe('지적 사항과 매매 연결', () => {
   it('매매 한 줄 요약', () => {
     const [f] = linkFindings(findings, trades)
     expect(tradeLine(f.trade)).toBe('2024-04-26 매수 10주 · 182,000원')
-    expect(tradeLine({ date: '2024-04-26', side: 'buy', quantity: 3, price: 12.5 }, moneyFormatter(true))).toBe('2024-04-26 매수 3주 · $12.5')
+    expect(tradeLine({ date: '2024-04-26', side: 'buy', quantity: 3, price: 12.5 }, moneyFormatter(true))).toBe('2024-04-26 매수 3주 · $12.50')
     expect(tradeLine(null)).toBe('')
   })
 })

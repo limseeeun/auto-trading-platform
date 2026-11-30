@@ -54,3 +54,14 @@ export function stepPrice(price, n, tick) {
 }
 
 export const validPrice = (price, tick) => Number.isInteger(price) && price > 0 && price % (tick || tickSize(price)) === 0
+
+// 가격 알림 목표가 검사: 문제가 있으면 안내 문장, 없으면 null
+export function alertTargetError(target) {
+  if (target === '' || target == null) return '목표 가격을 입력해 주세요'
+  const value = Number(target)
+  if (!Number.isFinite(value) || value <= 0) return '목표 가격은 0보다 커야 해요'
+  return null
+}
+
+// 거래 기록 필터 검사: 시작일이 종료일보다 늦으면 안내 문장, 아니면 null (날짜는 'YYYY-MM-DD')
+export const tradeFilterError = ({ start, end } = {}) => (start && end && start > end ? '시작일이 종료일보다 늦어요. 기간을 다시 골라 주세요' : null)

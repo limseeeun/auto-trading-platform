@@ -53,7 +53,7 @@ export default function StockDetail({ symbol, info, watched, onToggleWatch, sour
         .catch((e) => {
           if (!alive) return
           setBars([])
-          setBarsError(e.message.replace(/^"|"$/g, ''))
+          setBarsError(e.message)
           timer = setTimeout(load, 15000)
         })
     load()
