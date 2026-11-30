@@ -44,6 +44,57 @@ async def test_kis_disabled_does_not_call_network():
         assert await client.replay_quote("005930") is None
         assert await client.fundamentals("005930") is None
         assert await client.kospi_daily() == []
+        assert await client.overseas_quote("AAPL") is None
+    finally:
+        await client.close()
+
+
+@pytest.mark.asyncio
+async def test_kis_overseas_quote_parses_and_caches():
+    calls = {"token": 0, "quote": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/oauth2/tokenP":
+            calls["token"] += 1
+            return httpx.Response(200, json={"access_token": "safe-token", "expires_in": 3600})
+        calls["quote"] += 1
+        assert request.url.path.endswith("/overseas-price/v1/quotations/price")
+        assert request.headers["tr_id"] == "HHDFS00000300"
+        assert request.url.params["EXCD"] == "NAS"
+        assert request.url.params["SYMB"] == "AAPL"
+        return httpx.Response(
+            200,
+            json={
+                "rt_cd": "0",
+                "output": {
+                    "last": "280.50",
+                    "diff": "2.75",
+                    "rate": "0.99",
+                    "open": "278.00",
+                    "high": "281.00",
+                    "low": "277.50",
+                    "tvol": "123456",
+                },
+            },
+        )
+
+    client = KisMinuteClient("key", "secret", "https://example.test", transport=httpx.MockTransport(handler))
+    try:
+        result = await client.overseas_quote("AAPL")
+        again = await client.overseas_quote("AAPL")
+        assert result == again == {
+            "symbol": "AAPL",
+            "exchange": "NAS",
+            "price": 280.5,
+            "change": 2.75,
+            "change_pct": 0.99,
+            "open": 278.0,
+            "high": 281.0,
+            "low": 277.5,
+            "volume": 123456,
+            "source": "kis_delayed",
+        }
+        assert calls == {"token": 1, "quote": 1}
     finally:
         await client.close()
 
