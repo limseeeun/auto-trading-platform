@@ -3,6 +3,7 @@ import { api } from '../../api'
 
 function eventType(event) {
   if (event.source_name === 'OpenDART') return '공시'
+  if (event.source_name === 'SEC EDGAR') return '공시'
   if (event.source_name === 'NAVER 뉴스') return '뉴스'
   return '주요 사건'
 }
