@@ -4,7 +4,8 @@
   1. PUT  /trading/kiwoom/settings  서버(mock|real)와 한도 설정 → 바꾸면 자동으로 꺼짐
   2. POST /trading/kiwoom/activate  확인 문구 입력 + 키 연결 확인(잔고 조회) → 켜짐
   3. 전략의 account를 "kiwoom"으로 두면 자동매매 엔진이 이 설정으로 주문
-  POST /trading/kiwoom/deactivate   언제든 즉시 끄기 (긴급 정지)
+  POST /trading/kiwoom/deactivate   언제든 즉시 끄기
+  POST /trading/kill-switch         긴급 정지: 내 자동매매 전부 멈춤 (전략 끄기 + 실거래 끄기 + 미체결 취소)
 """
 
 import asyncio
@@ -26,10 +27,12 @@ from app.kiwoom import parse
 from app.kiwoom.client import KiwoomError
 from app.market import limits as price_limits
 from app.market import session as market_session
-from app.trading import broker, credentials, risk
+from app.strategy.engine import push_alert
+from app.trading import broker, credentials, kill_switch, risk
 from app.trading.models import KiwoomOrder, KiwoomSetting
 
 router = APIRouter(prefix="/trading/kiwoom", tags=["real-trading"])
+kill_router = APIRouter(prefix="/trading/kill-switch", tags=["real-trading"])
 SessionDep = Annotated[Session, Depends(get_session)]
 
 CONFIRM_TEXT = {"mock": "모의투자를 시작합니다", "real": "실거래를 시작합니다"}
@@ -41,6 +44,9 @@ class SettingsIn(BaseModel):
     env: Literal["mock", "real"] = "mock"
     max_order_amount: int = Field(ge=10_000, le=MAX_ORDER_AMOUNT_CAP)
     daily_loss_limit: int = Field(ge=10_000, le=DAILY_LOSS_CAP)
+    # 빠뜨리면 지금 값을 그대로 둔다 (예전 화면 호환)
+    max_position_pct: int | None = Field(default=None, ge=1, le=100)
+    max_daily_orders: int | None = Field(default=None, ge=1, le=200)
 
 
 class ActivateIn(BaseModel):
@@ -52,6 +58,15 @@ class OrderIn(BaseModel):
     side: Literal["buy", "sell"]
     quantity: int = Field(ge=1, le=100_000)
     price: int | None = Field(default=None, ge=1)  # 없으면 시장가
+
+
+class ModifyIn(BaseModel):
+    price: int = Field(ge=1)
+    quantity: int | None = Field(default=None, ge=1, le=100_000)  # 없으면 남은 수량 전부
+
+
+class KillSwitchIn(BaseModel):
+    cancel_open_orders: bool = True
 
 
 def _keys(user_id: int) -> dict:
@@ -71,6 +86,8 @@ def _settings_out(st: KiwoomSetting) -> dict:
         "keys": _keys(st.user_id),
         "env": st.env, "enabled": st.enabled, "max_order_amount": st.max_order_amount,
         "daily_loss_limit": st.daily_loss_limit, "disabled_reason": st.disabled_reason,
+        "max_position_pct": st.max_position_pct, "max_daily_orders": st.max_daily_orders,
+        "today_order_count": broker.today_order_count(st.user_id),
         "activated_at": st.activated_at.isoformat() if st.activated_at else None,
         "confirm_text": CONFIRM_TEXT[st.env],
     }
@@ -80,7 +97,8 @@ def _get_setting(s: Session, user_id: int) -> KiwoomSetting:
     st = s.get(KiwoomSetting, user_id)
     if st is None:
         st = KiwoomSetting(user_id=user_id, env="mock", enabled=False,
-                           max_order_amount=1_000_000, daily_loss_limit=100_000)
+                           max_order_amount=1_000_000, daily_loss_limit=100_000,
+                           max_position_pct=30, max_daily_orders=20)
         s.add(st)
         s.commit()
         s.refresh(st)
@@ -102,9 +120,14 @@ def get_settings(s: SessionDep, user: CurrentUser):
 @router.put("/settings")
 def put_settings(body: SettingsIn, s: SessionDep, user: CurrentUser):
     st = _get_setting(s, user["id"])
-    changed = (st.env, st.max_order_amount, st.daily_loss_limit) != (body.env, body.max_order_amount,
-                                                                     body.daily_loss_limit)
-    st.env, st.max_order_amount, st.daily_loss_limit = body.env, body.max_order_amount, body.daily_loss_limit
+    new = (
+        body.env, body.max_order_amount, body.daily_loss_limit,
+        st.max_position_pct if body.max_position_pct is None else body.max_position_pct,
+        st.max_daily_orders if body.max_daily_orders is None else body.max_daily_orders,
+    )
+    old = (st.env, st.max_order_amount, st.daily_loss_limit, st.max_position_pct, st.max_daily_orders)
+    changed = new != old
+    st.env, st.max_order_amount, st.daily_loss_limit, st.max_position_pct, st.max_daily_orders = new
     if changed and st.enabled:
         st.enabled = False
         st.disabled_reason = "설정이 바뀌어 다시 활성화가 필요합니다"
@@ -115,6 +138,7 @@ def put_settings(body: SettingsIn, s: SessionDep, user: CurrentUser):
 @router.post("/activate")
 async def activate(body: ActivateIn, request: Request, s: SessionDep, user: CurrentUser):
     st = _get_setting(s, user["id"])
+    kill_switch.ensure_inactive(s, user["id"])
     if body.confirm.strip() != CONFIRM_TEXT[st.env]:
         raise HTTPException(400, f"확인 문구가 다릅니다. '{CONFIRM_TEXT[st.env]}'를 입력하세요")
     api = await asyncio.to_thread(_api_for, user["id"], st.env, request.app.state.redis)
@@ -247,3 +271,100 @@ async def cancel_order(order_id: int, request: Request, s: SessionDep, user: Cur
     o.message = str(res.get("return_msg") or "취소 접수")[:300]
     s.commit()
     return broker.to_dict(o)
+
+
+@router.post("/orders/{order_id}/modify", status_code=201)
+async def modify_order(
+    order_id: int, body: ModifyIn, request: Request, user: CurrentUser,
+    idempotency_key: Annotated[str | None, Header(alias=idempotency.HEADER)] = None,
+):
+    """미체결 지정가 주문 정정. 키움이 새 주문번호를 만들므로 새 주문을 돌려주고 원래 주문은 MODIFIED가 된다"""
+    return await idempotency.run(
+        request.app.state.redis, user["id"], "kiwoom_modify", idempotency_key, {"id": order_id, **body.model_dump()},
+        lambda: _modify_order(order_id, body, request, user), status_code=201,
+    )
+
+
+def _load_order(user_id: int, order_id: int) -> KiwoomOrder | None:
+    from app import db
+
+    with db.new_session() as s:
+        o = s.get(KiwoomOrder, order_id)
+        return o if o and o.user_id == user_id else None
+
+
+async def _modify_order(order_id: int, body: ModifyIn, request: Request, user: dict) -> dict:
+    o = await asyncio.to_thread(_load_order, user["id"], order_id)
+    if o is None:
+        raise HTTPException(404, "주문을 찾을 수 없습니다")
+    if o.status not in broker.OPEN_STATUSES or not o.ord_no:
+        raise ApiError(409, "ORDER_NOT_MODIFIABLE", "이미 체결·취소·정정된 주문이에요. 주문 목록을 새로 고쳐 주세요")
+    if o.order_type != "limit":
+        raise HTTPException(422, "시장가 주문은 정정할 수 없어요")
+    remaining = o.quantity - o.filled_qty
+    quantity = remaining if body.quantity is None else body.quantity
+    if quantity > remaining:
+        raise ApiError(422, "MODIFY_QTY_INCREASE",
+                       f"정정할 때는 수량을 늘릴 수 없어요 (남은 수량 {remaining}주). 더 주문하려면 새로 주문하세요",
+                       max_quantity=remaining)
+    st = market_session.status()
+    if not st["accepting_orders"]:
+        raise ApiError(409, "MARKET_CLOSED", market_session.closed_message(st),
+                       status=st["status"], next_open_at=st["next_open_at"])
+    _, limits = await kiwoom_limits(request.app.state, o.symbol)
+    if bad := price_limits.violation(body.price, limits):
+        code, message, data = bad
+        raise ApiError(422, code, message, **data)
+    try:
+        return await broker.modify_order(request.app.state.redis, o, body.price, quantity)
+    except risk.RiskBlocked as e:
+        raise ApiError(409, e.code.upper(), e.message) from e
+    except KiwoomError as e:
+        raise HTTPException(400, f"정정 실패: [{e.code}] {e.message}") from e
+
+
+# ---------- 긴급 정지 ----------
+@kill_router.get("")
+def kill_switch_state(s: SessionDep, user: CurrentUser):
+    return kill_switch.state(s, user["id"])
+
+
+@kill_router.post("")
+async def kill_switch_on(body: KillSwitchIn, request: Request, s: SessionDep, user: CurrentUser):
+    """긴급 정지 켜기: 전략 전부 끄기 + 실거래 끄기 (+ 미체결 주문 전부 취소)"""
+    uid = user["id"]
+    result = kill_switch.activate(s, uid, body.cancel_open_orders)
+    if body.cancel_open_orders:
+        for o in kill_switch.kiwoom_open_orders(s, uid):
+            try:
+                creds = await asyncio.to_thread(credentials.get_credentials, uid, o.env)
+                if creds is None:
+                    raise KiwoomError("등록된 키움 키가 없습니다", "-")
+                res = await broker.trade_api(creds, request.app.state.redis).cancel(o.ord_no, o.symbol)
+            except (KiwoomError, ValueError) as e:
+                code, message = (e.code, e.message) if isinstance(e, KiwoomError) else ("-", str(e))
+                result["failed_cancels"].append({"order_id": o.id, "message": f"[{code}] {message}"})
+                continue
+            o.status = "CANCELLED"
+            o.message = str(res.get("return_msg") or "긴급 정지로 취소")[:300]
+            s.commit()
+            result["cancelled"]["kiwoom"] += 1
+    await _kill_alert(request, uid, True, f"긴급 정지: 자동매매 {result['strategies_disabled']}개를 멈췄어요")
+    return result
+
+
+@kill_router.delete("")
+async def kill_switch_off(request: Request, s: SessionDep, user: CurrentUser):
+    """긴급 정지 해제. 전략은 꺼진 채로 남는다"""
+    result = kill_switch.deactivate(s, user["id"])
+    await _kill_alert(request, user["id"], False, "긴급 정지를 해제했어요. 전략은 하나씩 다시 켜 주세요")
+    return result
+
+
+async def _kill_alert(request: Request, user_id: int, active: bool, message: str) -> None:
+    alert = {"type": "kill_switch", "user_id": user_id, "active": active, "message": message,
+             "timestamp": datetime.now(timezone.utc).isoformat()}
+    try:
+        await push_alert(request.app.state.redis, alert)
+    except Exception:  # noqa: BLE001 - 알림이 실패해도 긴급 정지는 이미 적용됐다
+        pass

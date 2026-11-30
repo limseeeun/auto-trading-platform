@@ -532,3 +532,132 @@ def test_kiwoom_order_idempotent(client, fake):
     assert first.status_code == again.status_code == 201 and again.json()["id"] == first.json()["id"]
     assert again.headers["Idempotent-Replayed"] == "true"
     assert fake.ids().count("kt10000") == 1  # 키움에는 한 번만 주문
+
+
+# ---------- 정정 · 위험 제한 확장 · 긴급 정지 ----------
+def _buy(client, qty=10, price=70000, **kw):
+    return client.post("/trading/kiwoom/orders", json={"symbol": "005930", "side": "buy", "quantity": qty,
+                                                       "price": price, **kw})
+
+
+def test_modify_creates_new_order(client, fake):
+    activate(client)
+    o = _buy(client).json()
+    fake.fill(o["ord_no"], 4, 70000)
+    client.get("/trading/kiwoom/orders")  # 일부 체결 반영
+    res = client.post(f"/trading/kiwoom/orders/{o['id']}/modify", json={"price": 69_900})
+    assert res.status_code == 201
+    new = res.json()
+    assert new["modified_from"] == o["id"] and new["quantity"] == 6 and new["price"] == 69_900  # 남은 수량 전부
+    assert new["status"] == "SUBMITTED" and new["ord_no"] != o["ord_no"]
+    assert fake.calls[-1][0] == "kt10002" and fake.calls[-1][1]["orig_ord_no"] == o["ord_no"]
+    old = next(x for x in client.get("/trading/kiwoom/orders?sync=false").json() if x["id"] == o["id"])
+    assert old["status"] == "MODIFIED" and old["filled_qty"] == 4
+    # 이미 정정된 주문은 다시 정정할 수 없다
+    again = client.post(f"/trading/kiwoom/orders/{o['id']}/modify", json={"price": 69_800})
+    assert again.status_code == 409 and again.json()["detail"]["code"] == "ORDER_NOT_MODIFIABLE"
+
+
+def test_modify_validation(client, fake):
+    activate(client)
+    o = _buy(client, qty=5).json()
+    res = client.post(f"/trading/kiwoom/orders/{o['id']}/modify", json={"price": 70000, "quantity": 6})
+    assert res.status_code == 422 and res.json()["detail"] == {
+        "code": "MODIFY_QTY_INCREASE", "max_quantity": 5,
+        "message": "정정할 때는 수량을 늘릴 수 없어요 (남은 수량 5주). 더 주문하려면 새로 주문하세요",
+    }
+    assert client.post("/trading/kiwoom/orders/999/modify", json={"price": 70000}).status_code == 404
+    assert "kt10002" not in fake.ids()
+
+
+def test_settings_new_risk_fields(client):
+    st = client.get("/trading/kiwoom/settings").json()
+    assert (st["max_position_pct"], st["max_daily_orders"], st["today_order_count"]) == (30, 20, 0)
+    activate(client)
+    # 예전 화면처럼 새 필드를 빼고 보내면 값을 그대로 두고, 아무것도 안 바뀌면 꺼지지 않는다
+    st = client.put("/trading/kiwoom/settings", json={"env": "mock", "max_order_amount": 1_000_000,
+                                                      "daily_loss_limit": 100_000}).json()
+    assert st["enabled"] is True and st["max_position_pct"] == 30
+    st = client.put("/trading/kiwoom/settings", json={"env": "mock", "max_order_amount": 1_000_000,
+                                                      "daily_loss_limit": 100_000, "max_daily_orders": 5}).json()
+    assert st["enabled"] is False and st["max_daily_orders"] == 5
+
+
+def test_max_daily_orders(client, fake):
+    client.put("/trading/kiwoom/settings", json={"env": "mock", "max_order_amount": 1_000_000,
+                                                 "daily_loss_limit": 100_000, "max_daily_orders": 2})
+    client.post("/trading/kiwoom/activate", json={"confirm": "모의투자를 시작합니다"})
+    assert _buy(client, qty=1).json()["status"] == "SUBMITTED"
+    assert _buy(client, qty=100).json()["block_code"] == "max_order_amount"  # 막힌 주문은 세지 않음
+    assert _buy(client, qty=1).json()["status"] == "SUBMITTED"
+    third = _buy(client, qty=1).json()
+    assert third["status"] == "BLOCKED" and third["block_code"] == "max_daily_orders"
+    assert client.get("/trading/kiwoom/settings").json()["today_order_count"] == 2
+
+
+def test_max_position_pct(client, fake):
+    # 보유 평가금액 1,050,000원 / 추정 자산 10,000,000원 = 10.5%
+    client.put("/trading/kiwoom/settings", json={"env": "mock", "max_order_amount": 1_000_000,
+                                                 "daily_loss_limit": 100_000, "max_position_pct": 15})
+    client.post("/trading/kiwoom/activate", json={"confirm": "모의투자를 시작합니다"})
+    assert _buy(client, qty=5).json()["status"] == "SUBMITTED"  # +350,000 → 14%
+    o = _buy(client, qty=10).json()  # +700,000 → 17.5%
+    assert o["status"] == "BLOCKED" and o["block_code"] == "max_position_pct"
+    assert o["message"] == "종목 비중 한도 초과: 매수 후 18% > 15%"
+    sell = client.post("/trading/kiwoom/orders", json={"symbol": "005930", "side": "sell", "quantity": 1,
+                                                       "price": 70000}).json()
+    assert sell["status"] == "SUBMITTED"  # 매도는 비중 검사 안 함
+
+
+STRATEGY = {"name": "RSI", "symbol": "005930", "side": "buy",
+            "conditions": [{"left": {"name": "RSI", "period": 14}, "op": "<", "right": 30}]}
+
+
+def test_kill_switch(client, fake, fake_redis):
+    import asyncio
+
+    activate(client)
+    ids = [client.post("/strategies", json=STRATEGY).json()["id"] for _ in range(2)]
+    open_order = _buy(client, qty=1).json()
+    filled = _buy(client, qty=1).json()
+    fake.fill(filled["ord_no"], 1, 70000)
+    client.get("/trading/kiwoom/orders")
+    fake.fail_next["kt10003"] = (200, 4033, "이미 체결된 주문입니다")
+
+    res = client.post("/trading/kill-switch", json={"cancel_open_orders": True})
+    assert res.status_code == 200
+    body = res.json()
+    assert body["active"] is True and body["strategies_disabled"] == 2 and body["kiwoom_disabled"] is True
+    assert body["cancelled"] == {"edu": 0, "kiwoom": 0}
+    failed = {"order_id": open_order["id"], "message": "[4033] [kt10003] 이미 체결된 주문입니다"}
+    assert body["failed_cancels"] == [failed]
+    assert all(not client.get(f"/strategies/{i}").json()["enabled"] for i in ids)
+    assert client.get("/trading/kiwoom/settings").json()["enabled"] is False
+    alert = json.loads(asyncio.run(fake_redis.lindex("alerts", 0)))
+    assert alert["type"] == "kill_switch" and alert["active"] is True
+
+    # 긴급 정지 중: 전략 켜기·실거래 활성화 막힘
+    res = client.put(f"/strategies/{ids[0]}", json={**STRATEGY, "enabled": True})
+    assert res.status_code == 409 and res.json()["detail"]["code"] == "KILL_SWITCH_ACTIVE"
+    assert activate(client).json()["detail"]["code"] == "KILL_SWITCH_ACTIVE"
+    # 꺼진 채로는 만들 수 있다
+    assert client.post("/strategies", json={**STRATEGY, "enabled": False}).status_code == 201
+
+    assert client.delete("/trading/kill-switch").json() == {"active": False, "activated_at": None}
+    assert client.get(f"/strategies/{ids[0]}").json()["enabled"] is False  # 해제해도 꺼진 채로
+    assert client.put(f"/strategies/{ids[0]}", json={**STRATEGY, "enabled": True}).status_code == 200
+
+
+def test_kill_switch_cancels_kiwoom_orders_and_blocks_auto(client, fake, fake_redis):
+    import asyncio
+
+    activate(client)
+    o = _buy(client, qty=1).json()
+    body = client.post("/trading/kill-switch", json={}).json()
+    assert body["cancelled"]["kiwoom"] == 1 and body["failed_cancels"] == []
+    assert client.get("/trading/kill-switch").json()["active"] is True
+    cancelled = next(x for x in client.get("/trading/kiwoom/orders?sync=false").json() if x["id"] == o["id"])
+    assert cancelled["status"] == "CANCELLED"
+    user_id = client.get("/auth/me").json()["id"]
+    auto = asyncio.run(broker.place_order(fake_redis, user_id, "005930", "buy", 1, 70000, strategy_id=1))
+    assert auto["block_code"] == "kill_switch"

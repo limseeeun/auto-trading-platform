@@ -168,3 +168,46 @@ def test_account_names_come_from_master_when_quote_has_none(client, monkeypatch)
     ).json()
     assert r["account"]["positions"][0]["name"] == "삼성전자"
     assert r["account"]["open_orders"][0]["name"] == "삼성전자"
+
+
+# ---------- 미체결 주문 정정 ----------
+def test_modify_open_order(sqlite_db):
+    with db.new_session() as s:
+        _, o = account.place_limit_order(s, 1, "005930", "buy", 10, 69_000, market_price=70_000)
+        trade, same = account.modify_order(s, 1, o.id, 68_500, 4, market_price=70_000)
+        assert trade is None and same.id == o.id and (same.price, same.quantity) == (68_500, 4)
+        with pytest.raises(account.OrderRejected) as e:
+            account.modify_order(s, 1, o.id, None, 5, market_price=70_000)
+        assert e.value.code == "MODIFY_QTY_INCREASE" and e.value.data == {"max_quantity": 4}
+        with pytest.raises(account.OrderRejected) as e:
+            account.modify_order(s, 2, o.id, 68_000, None, market_price=70_000)  # 남의 주문
+        assert e.value.code == "ORDER_NOT_MODIFIABLE"
+        # 정정한 가격으로 바로 살 수 있으면 지금 가격으로 체결하고 미체결은 사라진다
+        trade, gone = account.modify_order(s, 1, o.id, 70_000, None, market_price=70_000)
+        assert gone is None and trade.price == 70_000 and trade.quantity == 4
+        assert account.open_orders(s, 1) == []
+
+
+def test_modify_counts_own_reserved_cash(sqlite_db):
+    with db.new_session() as s:
+        # 현금을 거의 다 묶는 주문: 정정할 때 자기 몫을 풀고 계산해야 거부되지 않는다
+        qty = account.INITIAL_CASH // 100_150
+        _, o = account.place_limit_order(s, 1, "005930", "buy", qty, 100_000, market_price=101_000)
+        _, same = account.modify_order(s, 1, o.id, 100_100, None, market_price=101_000)
+        assert same.price == 100_100
+        with pytest.raises(account.OrderRejected):
+            account.modify_order(s, 1, o.id, 100_000, None, market_price=101_000, limits=(100_500, 130_000))
+
+
+def test_modify_api(client):
+    login(client)
+    body = {"symbol": "005930", "side": "buy", "quantity": 3, "order_type": "limit", "price": 79_000}
+    oid = client.post("/edu/account/orders", json=body).json()["open_order_id"]
+    res = client.patch(f"/edu/account/orders/{oid}", json={"price": 78_900}, headers={"Idempotency-Key": "m1"})
+    assert res.status_code == 200
+    assert res.json()["open_order_id"] == oid and res.json()["account"]["open_orders"][0]["price"] == 78_900
+    assert client.patch(f"/edu/account/orders/{oid}", json={}).status_code == 422
+    gone = client.patch("/edu/account/orders/999", json={"price": 78_000})
+    assert gone.status_code == 409 and gone.json()["detail"]["code"] == "ORDER_NOT_MODIFIABLE"
+    filled = client.patch(f"/edu/account/orders/{oid}", json={"price": 80_000})  # 현재가 79,600원 이상이면 체결
+    assert filled.json()["status"] == "filled" and filled.json()["price"] == 79_600
