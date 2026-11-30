@@ -119,4 +119,17 @@ describe('request() 에러 변환과 Idempotency-Key 헤더', () => {
     await expect(api.marketSession()).resolves.toEqual({ status: 'open', accepting_orders: true })
     expect(fetch.mock.calls[0][0]).toBe('/api/market/session')
   })
+
+  it('거래 복기: GET .../review, 기준값은 있을 때만 쿼리', async () => {
+    const fetch = stubFetch(200, { summary: {} })
+    await api.tmReview('abc')
+    await api.tmReview('abc', { stopLossPct: 5 })
+    await api.tmReview('abc', { stopLossPct: 10, concentrationPct: 30 })
+    const calls = fetch.mock.calls.map(([url, init]) => [url, init.method ?? 'GET'])
+    expect(calls).toEqual([
+      ['/api/timemachine/sessions/abc/review', 'GET'],
+      ['/api/timemachine/sessions/abc/review?stop_loss_pct=5', 'GET'],
+      ['/api/timemachine/sessions/abc/review?stop_loss_pct=10&concentration_pct=30', 'GET'],
+    ])
+  })
 })

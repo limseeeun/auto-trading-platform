@@ -161,6 +161,13 @@ export const api = {
   tmOrder: (id, side, quantity) =>
     request(`/timemachine/sessions/${id}/order`, { method: 'POST', body: JSON.stringify({ side, quantity }) }),
   tmFinish: (id) => request(`/timemachine/sessions/${id}/finish`, { method: 'POST' }),
+  // 거래 복기 리포트 (진행 중 세션은 지금 날짜까지). 기준값은 있을 때만 쿼리로 보낸다
+  tmReview: (id, { stopLossPct, concentrationPct } = {}) => {
+    const query = new URLSearchParams()
+    if (stopLossPct != null && stopLossPct !== '') query.set('stop_loss_pct', stopLossPct)
+    if (concentrationPct != null && concentrationPct !== '') query.set('concentration_pct', concentrationPct)
+    return request(`/timemachine/sessions/${id}/review${query.size ? `?${query}` : ''}`)
+  },
   // 실거래 화면 현재가 (보는 동안 실시간 구독 대상)
   quote: (symbol) => request(`/market/quote/${symbol}`),
   watch: (symbol) => request(`/market/watch/${symbol}`, { method: 'POST' }),
