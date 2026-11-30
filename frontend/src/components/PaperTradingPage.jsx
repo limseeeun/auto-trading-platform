@@ -21,7 +21,7 @@ export default function PaperTradingPage({ symbols, alerts, anomalies }) {
       {market === 'domestic' ? (
         <div className="paper-content"><Practice symbols={symbols} alerts={alerts} anomalies={anomalies} /></div>
       ) : (
-        <OverseasPractice />
+        <OverseasPractice alerts={alerts} />
       )}
     </main>
   )

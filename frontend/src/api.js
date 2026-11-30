@@ -114,6 +114,7 @@ export const api = {
     request('/overseas/orders', { method: 'POST', body: JSON.stringify({ symbol, side, quantity }) }),
   overseasReset: () => request('/overseas/account/reset', { method: 'POST' }),
   overseasChart: (symbol) => request(`/overseas/chart/${symbol}`),
+  overseasAnomalies: (symbol) => request(`/overseas/anomalies/${symbol}`),
   history: (symbol, start, end) => request(`/history/${symbol}?start=${start}&end=${end}`),
   historyEvents: (symbol, start, end) => {
     const query = new URLSearchParams()

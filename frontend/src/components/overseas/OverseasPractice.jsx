@@ -2,10 +2,12 @@ import { useCallback, useEffect, useState } from 'react'
 import { api } from '../../api.js'
 import { fmtNum, fmtPct, pctClass } from '../../format.js'
 import ExplainPanel, { useExplain } from '../ExplainPanel.jsx'
+import AlertFeed from '../AlertFeed.jsx'
+import AnomalyPanel from '../AnomalyPanel.jsx'
 import TvChart from '../education/practice/TvChart.jsx'
 import { RANGES, periodChange } from '../education/practice/trade.js'
 
-export default function OverseasPractice() {
+export default function OverseasPractice({ alerts = [] }) {
   const [overview, setOverview] = useState(null)
   const [account, setAccount] = useState(null)
   const [symbol, setSymbol] = useState('AAPL')
@@ -20,6 +22,7 @@ export default function OverseasPractice() {
   const [exchange, setExchange] = useState('')
   const [watch, setWatch] = useState([])
   const [message, setMessage] = useState(null)
+  const [anomalies, setAnomalies] = useState([])
   const [busy, setBusy] = useState(false)
   const explain = useExplain()
 
@@ -39,8 +42,13 @@ export default function OverseasPractice() {
 
   useEffect(() => {
     setChart([])
-    api.overseasChart(symbol).then(setChart).catch(() => setChart([]))
+    setAnomalies([])
+    Promise.all([api.overseasChart(symbol), api.overseasAnomalies(symbol)])
+      .then(([bars, found]) => { setChart(bars); setAnomalies(found) })
+      .catch(() => { setChart([]); setAnomalies([]) })
   }, [symbol])
+
+  const overseasAlerts = alerts.filter((item) => item.market === 'overseas')
 
   useEffect(() => {
     if (overview?.stocks?.length && !overview.stocks.some((row) => row.symbol === symbol)) {
@@ -208,6 +216,19 @@ export default function OverseasPractice() {
             <tr key={row.id}><td>{row.symbol}</td><td className={row.side === 'buy' ? 'up' : 'down'}>{row.side === 'buy' ? '매수' : '매도'}</td><td className="r">{row.quantity}</td><td className="r">${fmtNum(row.price)}</td></tr>
           ))}</tbody></table> : <p className="empty">아직 거래 기록이 없습니다.</p>}
         </section>
+      </div>
+
+      <div className="practice-folds">
+        <details className="beginner-fold card">
+          <summary><span>🔔 실시간 알림</span><small>{overseasAlerts.length ? `${fmtNum(overseasAlerts.length)}건 · ` : ''}클릭해서 펼치기</small></summary>
+          <div className="beginner-fold-body"><AlertFeed alerts={overseasAlerts} /></div>
+        </details>
+        <details className="beginner-fold card">
+          <summary><span>⚠️ AI 이상거래 탐지</span><small>{anomalies.length ? `${fmtNum(anomalies.length)}건 · ` : ''}클릭해서 펼치기</small></summary>
+          <div className="beginner-fold-body">
+            <AnomalyPanel anomalies={anomalies} onSelect={setSymbol} subtitle="해외 일봉 룰 분석 · 40점 주의 · 60점 경고 · 80점 위험" />
+          </div>
+        </details>
       </div>
     </div>
   )
