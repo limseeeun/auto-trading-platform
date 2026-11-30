@@ -1,7 +1,7 @@
 """교육용 해외주식 조회: 한국투자 지연 시세 + 공개 기준환율."""
 
 import zipfile
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Literal
 from zoneinfo import ZoneInfo
 
@@ -11,9 +11,11 @@ from pydantic import BaseModel, Field
 
 from app.api.strategies import SessionDep
 from app.auth.deps import CurrentUser
+from app.core.config import settings
 from app.history.kis_minutes import KisMinuteError
 from app.overseas import account
 from app.overseas.master import OverseasMaster
+from app.strategy.engine import push_alert
 
 router = APIRouter(prefix="/overseas", tags=["overseas"])
 POPULAR = (
@@ -155,7 +157,20 @@ async def create_order(body: OrderIn, request: Request, s: SessionDep, user: Cur
         trade = account.place_order(s, user["id"], body.symbol, body.side, body.quantity, quote["price"])
     except account.OrderRejected as exc:
         raise HTTPException(400, str(exc)) from exc
-    return account.trade_out(trade)
+    result = account.trade_out(trade)
+    side = "매수" if body.side == "buy" else "매도"
+    await push_alert(
+        request.app.state.redis,
+        {
+            "type": "order",
+            "market": "overseas",
+            "user_id": user["id"],
+            "symbol": body.symbol,
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "message": f"[해외 모의] {meta[0]} {body.quantity}주 {side} @ ${quote['price']:,.2f}",
+        },
+    )
+    return result
 
 
 @router.post("/account/reset")
@@ -172,3 +187,64 @@ async def chart(symbol: str, request: Request, user: CurrentUser):
         return await request.app.state.kis_minutes.overseas_daily(symbol, meta[1])
     except KisMinuteError as exc:
         raise HTTPException(502, str(exc)) from exc
+
+
+@router.get("/anomalies/{symbol}")
+async def anomalies(symbol: str, request: Request, user: CurrentUser):
+    """선택한 미국 종목의 실제 일봉을 AI 룰 서비스로 검사한다."""
+    meta = await _meta(symbol)
+    if meta is None:
+        raise HTTPException(404, "지원하지 않는 해외 종목입니다")
+    try:
+        bars = await request.app.state.kis_minutes.overseas_daily(symbol, meta[1])
+    except KisMinuteError as exc:
+        raise HTTPException(502, str(exc)) from exc
+    if len(bars) < 4:
+        return []
+    body = {
+        "bars": [
+            {"timestamp": row["date"], "price": row["close"], "volume": row["volume"]}
+            for row in bars
+        ],
+        "price_change_pct": 5.0,
+        "volume_ratio": 3.0,
+    }
+    try:
+        async with httpx.AsyncClient(timeout=3) as client:
+            response = await client.post(f"{settings.ai_service_url}/detect", json=body)
+            response.raise_for_status()
+            raw_items = response.json()["anomalies"]
+    except (httpx.HTTPError, KeyError, TypeError, ValueError):
+        return []
+
+    prices = {row["date"]: row["close"] for row in bars}
+    points = {
+        "price_jump": 60,
+        "volume_spike": 50,
+        "thin_volume_move": 60,
+        "closing_move": 70,
+        "wash_trade": 80,
+        "spoofing": 80,
+        "orderbook_imbalance": 40,
+    }
+    result = []
+    for item in raw_items[-30:]:
+        score = points.get(item.get("type"), 40)
+        level = "danger" if score >= 80 else "warning" if score >= 60 else "caution"
+        result.append(
+            {
+                "type": "anomaly",
+                "market": "overseas",
+                "symbol": symbol,
+                "name": meta[0],
+                "timestamp": item.get("timestamp"),
+                "tick_time": item.get("timestamp"),
+                "price": prices.get(item.get("timestamp"), 0),
+                "level": level,
+                "score": score,
+                "reasons": [
+                    {"method": "rule", "message": item.get("message", "이상 시세 패턴"), "points": score}
+                ],
+            }
+        )
+    return list(reversed(result))

@@ -1,11 +1,11 @@
 import { anomalyLevel, fmtNum, fmtTime } from '../format.js'
 
-export default function AnomalyPanel({ anomalies, onSelect, beginner = false }) {
+export default function AnomalyPanel({ anomalies, onSelect, beginner = false, subtitle = '룰 + LOF 모델 점수제 · 40점 주의 · 60점 경고 · 80점 위험' }) {
   return (
     <section className="card" data-explain={beginner ? 'anomaly' : undefined}>
       <div className="card-head">
         <h2>AI 이상거래 탐지</h2>
-        <span className="muted" data-explain={beginner ? 'lof' : undefined}>룰 + LOF 모델 점수제 · 40점 주의 · 60점 경고 · 80점 위험</span>
+        <span className="muted" data-explain={beginner ? 'lof' : undefined}>{subtitle}</span>
       </div>
       {anomalies.length === 0 ? (
         <p className="empty">감지된 이상 징후가 없어요 (신호 점수 합계가 40점을 넘을 때만 알려요)</p>
