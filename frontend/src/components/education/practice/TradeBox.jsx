@@ -1,8 +1,15 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { fmtNum, fmtTime, fmtWon } from '../../../format.js'
 import StrategyPanel from '../../StrategyPanel.jsx'
+import ConfirmDialog from '../../common/ConfirmDialog.jsx'
+import EnvBadge from '../../common/EnvBadge.jsx'
+import {
+  clampPrice, limitViolation, limitViolationFromError, newIdempotencyKey, priceLimits, sendWithKey,
+} from '../../common/market.js'
+import { errText } from '../../realtrading/logic.js'
 import OrderBook from './OrderBook.jsx'
 import { estimate, maxBuy, quickQty, stepPrice, tickSize, validPrice } from './trade.js'
+import './TradeBox.css'
 
 const TABS = [
   { key: 'buy', label: '매수' },
@@ -17,9 +24,13 @@ const TABS = [
 //   loadBook: 호가 조회 함수, fallbackPrice: 호가를 못 받을 때 쓸 현재가
 //   guard(side, qty, price): 주문 전 확인 (문제가 있으면 안내 문장 → 주문 버튼 꺼짐)
 //   strategyAccount: 자동매매 탭 전략의 주문 계좌 ('paper' | 'kiwoom'), autoBlock: 자동매매를 못 쓰는 이유
+//   onOrder(symbol, name, side, qty, opts, idempotencyKey): 주문을 보내는 함수. 실패하면 throw (확인 창 안에 에러 표시)
+//   env: 주문이 나가는 곳 ('paper' 가상계좌 | 'mock' 키움 모의 | 'real' 키움 실전) → 확인 창의 띠·배지
+//   onBook: 호가를 받을 때마다 호출 (상한가·하한가 배지용)
 export default function TradeBox({
   symbol, name, account, onOrder, onCancel, msg, symbols,
   loadBook, fallbackPrice = 0, guard, strategyAccount = 'paper', autoBlock = null,
+  env = 'paper', onBook: onBookUpdate,
 }) {
   const [tab, setTab] = useState('buy')
   const [type, setType] = useState('limit')
@@ -27,18 +38,30 @@ export default function TradeBox({
   const [qty, setQty] = useState(1)
   const [now, setNow] = useState(0)
   const [tick, setTick] = useState(null) // 호가창이 알려 준 호가 단위
+  const [limits, setLimits] = useState(null) // 호가창이 알려 준 { upper, lower }
+  const [serverLimit, setServerLimit] = useState(null) // 서버가 가격 제한 에러로 알려 준 범위 { kind, limit, symbol, price }
+  // 주문 확인 창: pending = 창을 열 때 고정한 주문 내용, keyRef = 그 주문의 Idempotency-Key
+  const [pending, setPending] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [dialogError, setDialogError] = useState(null)
+  const keyRef = useRef(null)
+  const sendingRef = useRef(false)
 
   // 종목이 바뀌면 주문 가격은 새 호가를 받을 때 현재가로 다시 채운다
   useEffect(() => {
     setPrice(null)
     setNow(0)
     setTick(null)
+    setLimits(null)
+    setServerLimit(null)
   }, [symbol])
 
   const onBook = (book) => {
     setNow(book.price)
     setTick(book.tick)
+    setLimits(priceLimits(book))
     setPrice((p) => p ?? book.price)
+    onBookUpdate?.({ ...book, symbol: book.symbol ?? symbol })
   }
 
   const side = tab === 'sell' ? 'sell' : 'buy'
@@ -54,14 +77,68 @@ export default function TradeBox({
   const mine = useMemo(() => (account?.open_orders ?? []).filter((o) => o.symbol === symbol), [account, symbol])
   const openPrices = useMemo(() => new Set(mine.map((o) => o.price)), [mine])
   const problem = guard?.(side, qty, orderPrice) ?? null
+  // 지정가가 상한가·하한가를 벗어났는지 (호가창 값, 없으면 서버가 에러로 알려 준 값)
+  const violation =
+    type !== 'limit'
+      ? null
+      : limitViolation(price, limits) ??
+        (serverLimit?.symbol === symbol && serverLimit.price === price ? serverLimit : null)
 
   // 호가를 못 받으면(실거래에서 키움 키가 없을 때 등) 현재가로 주문 가격을 채운다
   useEffect(() => {
     if (!now && fallbackPrice) setPrice((p) => p ?? fallbackPrice)
   }, [now, fallbackPrice])
 
-  const submit = () =>
-    onOrder(symbol, name, side, qty, type === 'limit' ? { order_type: 'limit', price } : { order_type: 'market' })
+  const step = (n) => setPrice((p) => clampPrice(stepPrice(p ?? current, n, tick), limits))
+
+  // 주문 버튼 → 확인 창. 창이 열릴 때 키를 만들고, 확인·재시도는 같은 키를 쓴다
+  const openConfirm = () => {
+    keyRef.current = newIdempotencyKey()
+    setDialogError(null)
+    setPending({
+      symbol, name, side, qty, type, price: orderPrice, est,
+      opts: type === 'limit' ? { order_type: 'limit', price } : { order_type: 'market' },
+    })
+  }
+
+  // 창을 닫으면 키를 버린다 (다음 주문은 새 키). 응답을 기다리는 동안은 닫지 않는다
+  const closeConfirm = () => {
+    if (sendingRef.current) return
+    keyRef.current = null
+    setPending(null)
+    setDialogError(null)
+  }
+
+  const confirm = async () => {
+    if (sendingRef.current || !pending) return
+    sendingRef.current = true
+    setBusy(true)
+    setDialogError(null)
+    try {
+      const o = pending
+      await sendWithKey((key) => onOrder(o.symbol, o.name, o.side, o.qty, o.opts, key), keyRef.current)
+      keyRef.current = null // 성공하면 키를 버린다
+      setPending(null)
+    } catch (e) {
+      const v = limitViolationFromError(e)
+      if (v) setServerLimit({ ...v, symbol: pending.symbol, price: pending.opts.price })
+      setDialogError(errText(e) || '주문하지 못했어요. 잠시 뒤 다시 시도하세요')
+    } finally {
+      sendingRef.current = false
+      setBusy(false)
+    }
+  }
+
+  // 상한가·하한가로 맞추기: 주문 내용이 바뀌므로 열려 있던 확인 창은 닫는다 (키도 버림)
+  const fitToLimit = (v) => {
+    setType('limit')
+    setPrice(v.limit)
+    setServerLimit(null)
+    if (pending) closeConfirm()
+  }
+  const fitLabel = (v) => `${v.kind === 'upper' ? '상한가' : '하한가'}(${fmtNum(v.limit)}원)로 맞추기`
+  const pendingViolation =
+    pending && serverLimit?.symbol === pending.symbol && serverLimit.price === pending.opts.price ? serverLimit : null
 
   return (
     <section className="card trade-box">
@@ -99,22 +176,40 @@ export default function TradeBox({
               {type === 'market' ? (
                 <div className="price-input market">{current ? `${fmtNum(current)}원 (지금 가격)` : '-'}</div>
               ) : (
-                <div className="price-input">
-                  <button type="button" aria-label="한 호가 내리기" onClick={() => setPrice((p) => stepPrice(p ?? current, -1, tick))}>−</button>
+                <div className={`price-input ${violation ? 'tb-price-bad' : ''}`}>
+                  <button type="button" aria-label="한 호가 내리기" onClick={() => step(-1)}>−</button>
                   <input
                     type="number"
                     value={price ?? ''}
                     step={unit}
+                    min={limits?.lower ?? undefined}
+                    max={limits?.upper ?? undefined}
                     onChange={(e) => setPrice(Math.max(0, Math.floor(Number(e.target.value))))}
                     aria-label="주문 가격"
+                    aria-invalid={!!violation}
                   />
-                  <button type="button" aria-label="한 호가 올리기" onClick={() => setPrice((p) => stepPrice(p ?? current, 1, tick))}>+</button>
+                  <button type="button" aria-label="한 호가 올리기" onClick={() => step(1)}>+</button>
                 </div>
               )}
               {type === 'limit' && price > 0 && !priceOk && (
                 <span className="msg-err small">호가 단위({fmtNum(unit)}원)에 맞춰 주세요</span>
               )}
+              {type === 'limit' && limits && !violation && (
+                <span className="muted small tb-limits">
+                  하한가 {fmtNum(limits.lower)}원 ~ 상한가 {fmtNum(limits.upper)}원
+                </span>
+              )}
             </label>
+            {violation && (
+              <div className="tb-limit-warn">
+                <span className="msg-err small">
+                  {violation.kind === 'upper'
+                    ? `상한가(${fmtNum(violation.limit)}원)보다 높게 주문할 수 없어요`
+                    : `하한가(${fmtNum(violation.limit)}원)보다 낮게 주문할 수 없어요`}
+                </span>
+                <button type="button" className="btn btn-ghost" onClick={() => fitToLimit(violation)}>{fitLabel(violation)}</button>
+              </div>
+            )}
 
             <label className="field">
               <span className="muted small">수량</span>
@@ -151,8 +246,8 @@ export default function TradeBox({
             </p>
             <button
               className={`btn ${side === 'buy' ? 'btn-buy' : 'btn-sell'} order-go`}
-              disabled={!orderPrice || !qty || !priceOk || !!problem}
-              onClick={submit}
+              disabled={!orderPrice || !qty || !priceOk || !!violation || !!problem || busy}
+              onClick={openConfirm}
             >
               {type === 'limit' && price ? `${fmtNum(price)}원 ` : ''}
               {fmtNum(qty)}주 {side === 'buy' ? '매수' : '매도'}
@@ -184,6 +279,48 @@ export default function TradeBox({
           </table>
         )}
       </div>
+
+      <ConfirmDialog
+        open={!!pending}
+        title="주문 확인"
+        tone={env === 'real' ? 'real' : 'mock'}
+        confirmLabel={pending ? `${pending.side === 'buy' ? '매수' : '매도'} 주문 보내기` : '주문 보내기'}
+        busy={busy}
+        error={dialogError}
+        onConfirm={confirm}
+        onCancel={closeConfirm}
+      >
+        {pending && (
+          <div className="cd-order">
+            <div className="cd-order-head">
+              <span className="cd-order-name"><b>{pending.name}</b><small className="num">{pending.symbol}</small></span>
+              <EnvBadge mode={env} />
+            </div>
+            <dl>
+              <dt>주문</dt>
+              <dd className={pending.side}>{pending.side === 'buy' ? '매수' : '매도'}</dd>
+              <dt>방식</dt>
+              <dd>{pending.type === 'limit' ? '지정가' : '시장가'}</dd>
+              <dt>가격</dt>
+              <dd>{pending.type === 'limit' ? `${fmtNum(pending.price)}원` : `시장가 (지금 ${fmtNum(pending.price)}원)`}</dd>
+              <dt>수량</dt>
+              <dd>{fmtNum(pending.qty)}주</dd>
+              {pending.est && (
+                <>
+                  <dt>{pending.side === 'buy' ? '예상 결제 금액' : '예상 받을 금액'}</dt>
+                  <dd className="total">{fmtWon(pending.est.total)}</dd>
+                </>
+              )}
+            </dl>
+            {pending.type === 'market' && <p className="cd-order-note">시장가는 체결 순간 가격에 따라 금액이 달라질 수 있어요</p>}
+            {pendingViolation && (
+              <button type="button" className="btn btn-ghost cd-order-fix" onClick={() => fitToLimit(pendingViolation)} disabled={busy}>
+                {fitLabel(pendingViolation)}
+              </button>
+            )}
+          </div>
+        )}
+      </ConfirmDialog>
     </section>
   )
 }

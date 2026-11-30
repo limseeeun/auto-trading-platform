@@ -8,9 +8,16 @@ import StockBrowser from '../education/practice/StockBrowser.jsx'
 import StockDetail from '../education/practice/StockDetail.jsx'
 import TradeBox from '../education/practice/TradeBox.jsx'
 import '../education/edu.css'
+import { Clock, FlaskConical, TriangleAlert } from 'lucide-react'
+import '../common/badges.css'
+import { isAuction, limitHit, nextOpenText, priceLimits, sessionBlock } from '../common/market.js'
 import { KiwoomOrders, SettingsCard } from './KiwoomPanels.jsx'
 import { ENV_LABEL, ORDER_RESULT_TEXT, errText, isOpen, keyStatus, lossRatio } from './logic.js'
 import './realtrading.css'
+import './RealTradingSafety.css'
+
+const SESSION_POLL_MS = 60_000 // 명세: 장 상태는 1분 정도 캐시해도 됨
+const sessionTone = (s) => (s?.status === 'open' ? 'open' : isAuction(s) ? 'auction' : 'closed')
 
 // 실거래: 모의투자와 같은 화면 (종목 찾기 | 차트·용어 설명 | 호가창·주문·자동매매)
 // 다른 점: 키움 실시간 호가, 키움 계좌로 실제 주문(확인 창), 자동매매 전략은 키움 계좌, 아래에 키움 연결 설정
@@ -24,9 +31,17 @@ export default function RealTradingPage({ symbols = [], alerts = [], anomalies =
   const [watch, setWatch] = useState({ items: [] })
   const [msg, setMsg] = useState(null)
   const [ordersTick, setOrdersTick] = useState(0)
+  const [session, setSession] = useState(null) // 장 운영 상태 (GET /market/session)
+  const [book, setBook] = useState(null) // TradeBox가 받은 최근 호가 (상한가·하한가 배지용)
   const explain = useExplain()
 
   const loadSettings = useCallback(() => api.kwSettings().then(setSettings).catch(() => {}), [])
+  const loadSession = useCallback(() => api.marketSession().then(setSession).catch(() => {}), [])
+  useEffect(() => {
+    loadSession()
+    const id = setInterval(loadSession, SESSION_POLL_MS)
+    return () => clearInterval(id)
+  }, [loadSession])
   const loadAccount = useCallback(
     () =>
       api
@@ -101,22 +116,30 @@ export default function RealTradingPage({ symbols = [], alerts = [], anomalies =
     if (!settings) return '실거래 설정을 불러오는 중이에요'
     if (keyStatus(settings)?.missing) return keyStatus(settings).missing
     if (!settings.enabled) return '실거래가 꺼져 있어요. 아래 키움 연결 설정에서 먼저 켜세요'
+    const closed = sessionBlock(session)
+    if (closed) return closed
     if (settings.max_order_amount && qty * price > settings.max_order_amount)
       return `1회 주문 한도(${fmtWon(settings.max_order_amount)})를 넘어요`
     return null
   }
 
-  const order = async (code, name, side, n, opts) => {
+  // TradeBox 주문 확인 창에서 호출. 실패하면 throw → 확인 창 안에 에러 표시 (key: Idempotency-Key)
+  const order = async (code, name, side, n, opts, key) => {
     const limit = opts.order_type === 'limit'
-    const how = limit ? `${fmtNum(opts.price)}원 지정가` : '시장가'
-    const word = side === 'buy' ? '매수' : '매도'
-    if (!window.confirm(`[${ENV_LABEL[settings.env]}] ${name} ${fmtNum(n)}주 ${how} ${word} 주문을 키움에 보낼까요?`)) return
     try {
-      const o = await api.kwOrder({ symbol: code, side, quantity: n, ...(limit ? { price: opts.price } : {}) })
+      const o = await api.kwOrder({ symbol: code, side, quantity: n, ...(limit ? { price: opts.price } : {}) }, key)
       setMsg({ ok: o.status === 'SUBMITTED', text: `${ORDER_RESULT_TEXT[o.status] ?? o.status}: ${o.message}` })
       setOrdersTick((t) => t + 1)
     } catch (e) {
-      setMsg({ ok: false, text: errText(e) })
+      if (e.code === 'MARKET_CLOSED') {
+        // 장이 닫혀 있으면 바로 주문 버튼을 잠그고 다음 개장 시각을 안내 (세션도 다시 받아 옴)
+        const nextOpen = e.data?.next_open_at
+        setSession((s) => ({ ...(s ?? {}), accepting_orders: false, next_open_at: nextOpen ?? s?.next_open_at }))
+        loadSession()
+        const next = nextOpenText(nextOpen)
+        e.message = next ? `${errText(e)} · ${next}` : errText(e)
+      }
+      throw e
     }
   }
 
@@ -141,6 +164,18 @@ export default function RealTradingPage({ symbols = [], alerts = [], anomalies =
 
   return (
     <main className="paper-main">
+      {settings?.enabled && settings.env === 'real' && (
+        <div className="env-band real" role="status">
+          <TriangleAlert size={16} aria-hidden="true" />
+          실거래 중 · 주문하면 실제 돈이 움직여요
+        </div>
+      )}
+      {settings?.enabled && settings.env === 'mock' && (
+        <div className="env-band mock" role="status">
+          <FlaskConical size={16} aria-hidden="true" />
+          키움 모의투자 서버
+        </div>
+      )}
       <section className="mode-intro">
         <div>
           <span className="mode-kicker">키움 계좌 연결</span>
@@ -164,6 +199,20 @@ export default function RealTradingPage({ symbols = [], alerts = [], anomalies =
           )}
         </div>
         {key?.missing && <p className="msg-err key-warn">{key.missing}. 아래 실거래 설정에서 서버를 바꾸거나 키를 등록하세요</p>}
+        {session && (
+          <div className="rt-session">
+            <span className={`session-badge ${sessionTone(session)}`}>
+              <Clock size={12} aria-hidden="true" />
+              {session.label ?? (session.accepting_orders === false ? '장 마감' : '장 상태')}
+            </span>
+            {isAuction(session) && session.message && <span className="rt-session-msg">{session.message}</span>}
+            {session.accepting_orders === false && (
+              <span className="rt-session-msg muted">
+                실거래 주문을 받지 않는 시간이에요{nextOpenText(session.next_open_at) ? ` · ${nextOpenText(session.next_open_at)}` : ''}
+              </span>
+            )}
+          </div>
+        )}
 
         <section className="card account-bar">
           {account ? (
@@ -184,7 +233,13 @@ export default function RealTradingPage({ symbols = [], alerts = [], anomalies =
 
         <div className="practice-grid" {...explain.handlers}>
           <StockBrowser selected={symbol} onSelect={select} watch={watch} onToggleWatch={toggleWatch} />
-          <StockDetail symbol={symbol} info={info} watched={watch.items.some((x) => x.symbol === symbol)} onToggleWatch={toggleWatch} />
+          <StockDetail
+            symbol={symbol}
+            info={info}
+            watched={watch.items.some((x) => x.symbol === symbol)}
+            onToggleWatch={toggleWatch}
+            limitHit={book?.symbol === symbol ? limitHit(info?.price || book.price, priceLimits(book)) : null}
+          />
           <ExplainPanel explain={explain} />
           <TradeBox
             symbol={symbol}
@@ -197,6 +252,8 @@ export default function RealTradingPage({ symbols = [], alerts = [], anomalies =
             loadBook={api.kwOrderbook}
             fallbackPrice={info?.price ?? 0}
             guard={guard}
+            env={settings?.env === 'real' ? 'real' : 'mock'}
+            onBook={setBook}
             strategyAccount="kiwoom"
             autoBlock={liveKiwoom ? null : '키움 실시간 시세가 연결돼 있지 않아 실거래 자동매매를 등록할 수 없어요. 실제 돈 주문은 키움 실시간 시세로만 내요'}
           />

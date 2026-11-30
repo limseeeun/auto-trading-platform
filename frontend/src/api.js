@@ -33,12 +33,28 @@ async function request(path, options = {}) {
     },
   })
   if (res.status === 401 && token) auth.set(null) // 토큰 만료 → 로그아웃
-  if (!res.ok) {
-    const body = await res.json().catch(() => ({}))
-    throw new Error(body.detail ? JSON.stringify(body.detail) : `${res.status} ${res.statusText}`)
-  }
+  if (!res.ok) throw apiError(res, await res.json().catch(() => ({})))
   return res.status === 204 ? null : res.json()
 }
+
+// 에러 응답 → Error (docs/api-spec-trading-core.md 0번)
+//   detail이 객체 { code, message, ... }면 err.code·err.data를 담고 message는 detail.message
+//   그 밖(문자열, 검증 오류 배열)은 지금처럼 JSON 문자열을 message에 담는다
+export function apiError(res, body) {
+  const d = body?.detail
+  const coded = typeof d === 'object' && d !== null && !Array.isArray(d)
+  const message = coded ? (d.message ?? d.code ?? `${res.status}`) : d ? JSON.stringify(d) : `${res.status} ${res.statusText}`
+  const err = new Error(message)
+  if (coded) {
+    err.code = d.code
+    err.data = d
+  }
+  err.status = res.status
+  return err
+}
+
+// 주문 API의 중복 주문 방지 헤더 (명세 4번). 키가 없으면 헤더도 없다
+const idem = (key) => (key ? { headers: { 'Idempotency-Key': key } } : {})
 
 function queryString(values = {}) {
   const query = new URLSearchParams()
@@ -83,8 +99,11 @@ export const api = {
   eduTrades: (filters = {}) => request(`/edu/account/trades${queryString(filters)}`),
   eduTradesCsv: (filters = {}) => download(`/edu/account/trades/export.csv${queryString(filters)}`),
   // opts: { order_type: 'market' | 'limit', price } (지정가는 price 필수)
-  eduOrder: (symbol, side, quantity, opts = {}) =>
-    request('/edu/account/orders', { method: 'POST', body: JSON.stringify({ symbol, side, quantity, ...opts }) }),
+  // idempotencyKey: 주문 확인 창을 열 때 만든 키 (재시도해도 같은 키)
+  eduOrder: (symbol, side, quantity, opts = {}, idempotencyKey) =>
+    request('/edu/account/orders', {
+      method: 'POST', body: JSON.stringify({ symbol, side, quantity, ...opts }), ...idem(idempotencyKey),
+    }),
   eduCancelOrder: (id) => request(`/edu/account/orders/${id}`, { method: 'DELETE' }),
   eduOrderbook: (code) => request(`/edu/orderbook/${code}`),
   eduReset: () => request('/edu/account/reset', { method: 'POST' }),
@@ -141,6 +160,7 @@ export const api = {
   // 실거래 화면 현재가 (보는 동안 실시간 구독 대상)
   quote: (symbol) => request(`/market/quote/${symbol}`),
   watch: (symbol) => request(`/market/watch/${symbol}`, { method: 'POST' }),
+  marketSession: () => request('/market/session'), // 장 운영 상태 (로그인 불필요, 1분 캐시해도 됨)
   // 실거래 (사용자 키움 계좌)
   kwSettings: () => request('/trading/kiwoom/settings'),
   kwSaveSettings: (body) => request('/trading/kiwoom/settings', { method: 'PUT', body: JSON.stringify(body) }),
@@ -148,7 +168,8 @@ export const api = {
   kwDeactivate: () => request('/trading/kiwoom/deactivate', { method: 'POST' }),
   kwAccount: () => request('/trading/kiwoom/account'),
   kwOrders: (limit = 30) => request(`/trading/kiwoom/orders?limit=${limit}`),
-  kwOrder: (body) => request('/trading/kiwoom/orders', { method: 'POST', body: JSON.stringify(body) }),
+  kwOrder: (body, idempotencyKey) =>
+    request('/trading/kiwoom/orders', { method: 'POST', body: JSON.stringify(body), ...idem(idempotencyKey) }),
   kwCancel: (id) => request(`/trading/kiwoom/orders/${id}/cancel`, { method: 'POST' }),
   kwOrderbook: (code) => request(`/market/orderbook/${code}`), // 키움 실시간 호가
 }

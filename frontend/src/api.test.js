@@ -1,0 +1,84 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { api, apiError } from './api.js'
+
+const res = (status, statusText = '') => ({ status, statusText })
+
+describe('apiError (에러 응답 → Error)', () => {
+  it('detail이 객체면 code·data를 담고 message는 detail.message', () => {
+    const detail = { code: 'PRICE_ABOVE_UPPER_LIMIT', message: '상한가(93,600원)보다 높게 주문할 수 없어요', upper_limit: 93600 }
+    const err = apiError(res(422), { detail })
+    expect(err).toBeInstanceOf(Error)
+    expect(err.message).toBe('상한가(93,600원)보다 높게 주문할 수 없어요')
+    expect(err.code).toBe('PRICE_ABOVE_UPPER_LIMIT')
+    expect(err.data).toEqual(detail)
+    expect(err.data.upper_limit).toBe(93600)
+    expect(err.status).toBe(422)
+  })
+
+  it('detail이 문자열이면 지금처럼 JSON 문자열을 message에 (code 없음)', () => {
+    const err = apiError(res(400), { detail: '등록된 키움 키가 없습니다' })
+    expect(err.message).toBe('"등록된 키움 키가 없습니다"')
+    expect(err.code).toBeUndefined()
+    expect(err.data).toBeUndefined()
+    expect(err.status).toBe(400)
+  })
+
+  it('검증 오류 배열도 지금처럼 JSON 문자열', () => {
+    const err = apiError(res(422), { detail: [{ msg: 'too small' }] })
+    expect(err.message).toBe('[{"msg":"too small"}]')
+    expect(err.code).toBeUndefined()
+  })
+
+  it('detail이 없으면 상태 코드와 문장', () => {
+    expect(apiError(res(500, 'Internal Server Error'), {}).message).toBe('500 Internal Server Error')
+    expect(apiError(res(502, 'Bad Gateway'), null).message).toBe('502 Bad Gateway')
+  })
+
+  it('message가 빠진 객체면 code를 message로', () => {
+    const err = apiError(res(409), { detail: { code: 'ORDER_IN_PROGRESS' } })
+    expect(err.message).toBe('ORDER_IN_PROGRESS')
+    expect(err.code).toBe('ORDER_IN_PROGRESS')
+  })
+})
+
+describe('request() 에러 변환과 Idempotency-Key 헤더', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  const stubFetch = (status, body) => {
+    const fetch = vi.fn().mockResolvedValue({
+      ok: status < 400, status, statusText: '', json: () => Promise.resolve(body),
+    })
+    vi.stubGlobal('fetch', fetch)
+    return fetch
+  }
+
+  it('코드가 있는 에러는 err.code·err.data로 던진다', async () => {
+    stubFetch(409, { detail: { code: 'MARKET_CLOSED', message: '장이 닫혀 있어요', next_open_at: '2026-12-02T09:00:00+09:00' } })
+    const err = await api.kwOrder({ symbol: '005930', side: 'buy', quantity: 1 }).catch((e) => e)
+    expect(err.message).toBe('장이 닫혀 있어요')
+    expect(err.code).toBe('MARKET_CLOSED')
+    expect(err.data.next_open_at).toBe('2026-12-02T09:00:00+09:00')
+    expect(err.status).toBe(409)
+  })
+
+  it('주문 키를 넘기면 Idempotency-Key 헤더로 보낸다', async () => {
+    const fetch = stubFetch(201, { status: 'open' })
+    await api.eduOrder('005930', 'buy', 1, { order_type: 'market' }, 'key-123')
+    const [, init] = fetch.mock.calls[0]
+    expect(init.headers['Idempotency-Key']).toBe('key-123')
+    expect(init.headers['Content-Type']).toBe('application/json')
+    expect(JSON.parse(init.body)).toEqual({ symbol: '005930', side: 'buy', quantity: 1, order_type: 'market' })
+  })
+
+  it('키가 없으면 헤더도 없다 (기존 호출 호환)', async () => {
+    const fetch = stubFetch(201, { id: 1 })
+    await api.kwOrder({ symbol: '005930', side: 'sell', quantity: 2 })
+    expect(fetch.mock.calls[0][1].headers).not.toHaveProperty('Idempotency-Key')
+  })
+
+  it('장 상태는 GET /market/session', async () => {
+    const fetch = stubFetch(200, { status: 'open', accepting_orders: true })
+    await expect(api.marketSession()).resolves.toEqual({ status: 'open', accepting_orders: true })
+    expect(fetch.mock.calls[0][0]).toBe('/api/market/session')
+  })
+})

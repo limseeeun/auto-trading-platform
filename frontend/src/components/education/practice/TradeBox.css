@@ -1,0 +1,11 @@
+/* 주문창: 가격 제한 표시 (디자인 토큰만 사용: styles.css :root) */
+.price-input.tb-price-bad { border-color: var(--up); box-shadow: 0 0 0 2px var(--up-soft); }
+.price-input.tb-price-bad input { color: var(--up); }
+.tb-limits { display: block; margin-top: var(--space-1); }
+.tb-limit-warn { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); flex-wrap: wrap; margin-top: calc(-1 * var(--space-1)); }
+.tb-limit-warn .msg-err { margin: 0; }
+.tb-limit-warn .btn { color: var(--up); border-color: var(--up); }
+
+/* 라이트 모드: 매수·매도 탭에 마우스를 올려도 빨강·파랑 유지 (공통 탭의 보라 hover 규칙 덮어쓰기) */
+:root[data-theme='light'] .trade-tabs button.on.buy:hover { background: var(--up); }
+:root[data-theme='light'] .trade-tabs button.on.sell:hover { background: var(--down); }
