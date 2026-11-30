@@ -4,7 +4,7 @@ import asyncio
 import csv
 import io
 import logging
-from datetime import date
+from datetime import date, timedelta
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Header, HTTPException, Query, Request, Response
@@ -109,7 +109,23 @@ async def get_portfolio(request: Request, svc: StocksDep, s: SessionDep, user: C
     snap = account.snapshot(
         s, user["id"], await _prices(request, request.app.state.public_stocks, svc, s, user["id"])
     )
-    return account.portfolio_analysis(snap, await svc.master())
+    result = account.portfolio_analysis(snap, await svc.master())
+    benchmark = {}
+    try:
+        bars = await request.app.state.kis_minutes.kospi_daily()
+        if bars:
+            current = bars[-1]
+            for _, days in account.PERFORMANCE_PERIODS:
+                target = current["date"] - timedelta(days=days)
+                base = next((bar for bar in reversed(bars) if bar["date"] <= target), None)
+                if base and base["close"]:
+                    benchmark[days] = round((current["close"] / base["close"] - 1) * 100, 2)
+    except KisMinuteError:
+        benchmark = {}
+    result["performance"] = account.portfolio_performance(s, user["id"], result["equity"], benchmark)
+    account.save_portfolio_snapshot(s, user["id"], result["equity"])
+    result["benchmark"] = {"name": "KOSPI", "source": "kis" if benchmark else None}
+    return result
 
 
 async def _trade_history_rows(

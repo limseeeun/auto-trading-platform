@@ -36,6 +36,27 @@ export default function PortfolioAnalysis({ data }) {
         <div><span>평가손익</span><b className={pctClass(data.unrealized_pnl)}>{data.unrealized_pnl > 0 ? '+' : ''}{fmtWon(data.unrealized_pnl)}</b></div>
       </div>
       <p className={`portfolio-advice ${data.concentration.level}`}>{data.concentration.message}</p>
+      <div className="portfolio-performance">
+        <div className="portfolio-performance-head">
+          <h3>기간별 성과</h3>
+          <span className="muted small">내 계좌와 KOSPI 비교</span>
+        </div>
+        <div className="portfolio-performance-grid">
+          {(data.performance ?? []).map((row) => (
+            <div key={row.days}>
+              <b>{row.label}</b>
+              {row.portfolio_return_pct == null ? (
+                <p className="muted small">내 계좌 기록 쌓는 중</p>
+              ) : (
+                <p>내 계좌 <strong className={pctClass(row.portfolio_return_pct)}>{row.portfolio_return_pct > 0 ? '+' : ''}{row.portfolio_return_pct.toFixed(2)}%</strong></p>
+              )}
+              <p>KOSPI <span className={pctClass(row.benchmark_return_pct)}>{row.benchmark_return_pct == null ? '연결 안 됨' : `${row.benchmark_return_pct > 0 ? '+' : ''}${row.benchmark_return_pct.toFixed(2)}%`}</span></p>
+              {row.excess_return_pct != null && <small className={pctClass(row.excess_return_pct)}>시장 대비 {row.excess_return_pct > 0 ? '+' : ''}{row.excess_return_pct.toFixed(2)}%p</small>}
+            </div>
+          ))}
+        </div>
+        <p className="muted portfolio-performance-note">오늘부터 하루 한 번 계좌 가치를 기록해요. 1일·1주·1개월이 지나면 해당 기간 수익률이 표시됩니다.</p>
+      </div>
       <div className="portfolio-columns">
         <div><h3>종목별 비중</h3><AllocationRows rows={data.stocks} kind="stock" /></div>
         <div><h3>업종별 비중</h3><AllocationRows rows={data.sectors} kind="sector" /></div>
