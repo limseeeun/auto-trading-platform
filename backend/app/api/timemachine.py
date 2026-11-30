@@ -16,6 +16,7 @@ from app.core.config import settings
 from app.db import get_session
 from app.history.events import load_events, merge_events
 from app.history.external_events import fetch_disclosure_preview, load_external_events
+from app.history.overseas_events import load_overseas_events
 from app.history.public_data import PublicDataError
 from app.history.service import SEED_START, load_bars, seed_symbol, symbols_summary, sync_public_bars
 from app.market.sources import DEFAULT_SYMBOLS, MOCK_START_PRICE
@@ -81,12 +82,27 @@ async def _events(symbol: str, start: date | None = None, end: date | None = Non
     return merge_events(load_events(symbol, start, end), await load_external_events(symbol, start, end))
 
 
+async def _overseas_events(symbol: str, name: str, start: date | None = None, end: date | None = None) -> list[dict]:
+    return await load_overseas_events(symbol, name, start, end)
+
+
 @router.get("/history/{symbol}/events")
 async def history_events(symbol: str, start: date | None = None, end: date | None = None):
     """공식 발표를 바탕으로 정리한 종목·시장 주요 사건"""
     if start and end and start > end:
         raise HTTPException(422, "시작일은 종료일보다 늦을 수 없습니다")
     return await _events(symbol, start, end)
+
+
+@router.get("/overseas/history/{symbol}/events")
+async def overseas_history_events(symbol: str, start: date | None = None, end: date | None = None):
+    """SEC 공식 공시와 해외기업 주요 뉴스를 기간순으로 반환한다."""
+    if start and end and start > end:
+        raise HTTPException(422, "시작일은 종료일보다 늦을 수 없습니다")
+    meta = await overseas_master.get(symbol)
+    if meta is None:
+        raise HTTPException(404, "해외 종목을 찾을 수 없습니다")
+    return await _overseas_events(symbol, meta["name"] or meta["english_name"], start, end)
 
 
 @router.get("/history/events/{rcept_no}/preview")
@@ -220,13 +236,15 @@ async def _anomaly_marks(chart: list[dict]) -> list[dict]:
 async def _view(st: dict, bars: list[dict]) -> dict:
     v = tm.view(st, bars)
     v["anomalies"] = await _anomaly_marks(v["chart"])
+    start = date.fromisoformat(v["chart"][0]["date"])
+    end = date.fromisoformat(v["date"])
     v["events"] = (
-        []
+        await _overseas_events(st["symbol"], st["name"], start, end)
         if st.get("market") == "overseas"
         else await _events(
             st["symbol"],
-            date.fromisoformat(v["chart"][0]["date"]),
-            date.fromisoformat(v["date"]),
+            start,
+            end,
         )
     )
     return v
@@ -334,10 +352,12 @@ async def _review(st: dict, bars: list[dict], cfg: ReviewConfig | None = None) -
     """세션의 매매 기록을 그 시점까지의 일봉·공시로 분석한다 (미래 시세는 쓰지 않음)"""
     start = bars[st["start_index"]]["date"]
     end = bars[st["cursor"]]["date"]
+    event_start = date.fromisoformat(start) - timedelta(days=7)
+    event_end = date.fromisoformat(end)
     events = (
-        []
+        await _overseas_events(st["symbol"], st["name"], event_start, event_end)
         if st.get("market") == "overseas"
-        else await _events(st["symbol"], date.fromisoformat(start) - timedelta(days=7), date.fromisoformat(end))
+        else await _events(st["symbol"], event_start, event_end)
     )
     result = review(st["trades"], bars, events, st["initial_cash"], end_date=end, cfg=cfg)
     result.update(session_id=st["id"], symbol=st["symbol"], name=st["name"], period={"start": start, "end": end})

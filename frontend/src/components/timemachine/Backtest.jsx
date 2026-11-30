@@ -67,7 +67,9 @@ export default function Backtest({ symbols, market = 'domestic' }) {
           sell_conditions: toApiConditions(form.sell),
         })
       setResult(nextResult)
-      setEvents(market === 'overseas' ? [] : await api.historyEvents(form.symbol, form.start, form.end || undefined))
+      setEvents(await (market === 'overseas'
+        ? api.overseasHistoryEvents(form.symbol, form.start, form.end || undefined)
+        : api.historyEvents(form.symbol, form.start, form.end || undefined)))
     } catch (e) {
       setErr(e.message)
     } finally {
