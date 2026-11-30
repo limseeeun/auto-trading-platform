@@ -1,0 +1,68 @@
+/* 공통 확인 창 (디자인 토큰만 사용: styles.css :root) */
+.cd-backdrop {
+  position: fixed; inset: 0; z-index: 100;
+  display: flex; align-items: center; justify-content: center;
+  padding: var(--space-4);
+  background: color-mix(in srgb, var(--bg) 70%, transparent);
+  backdrop-filter: blur(3px);
+  animation: cd-fade var(--dur) var(--ease);
+}
+.cd-panel {
+  width: min(420px, 100%); max-height: calc(100vh - var(--space-6)); overflow-y: auto;
+  background: var(--card); color: var(--text);
+  border: 1px solid var(--line-strong); border-radius: var(--radius-lg);
+  box-shadow: 0 18px 48px color-mix(in srgb, var(--bg) 60%, transparent);
+  animation: cd-pop var(--dur) var(--ease);
+}
+.cd-panel.cd-real { border-color: var(--up); }
+
+.cd-band {
+  display: flex; align-items: center; gap: var(--space-2);
+  padding: var(--space-2) var(--space-4);
+  font-size: var(--fs-sm); font-weight: 700;
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+}
+.cd-band-real { background: var(--up-soft); color: var(--up); border-bottom: 1px solid var(--up); }
+.cd-band-mock { background: var(--accent-soft); color: var(--accent-text); border-bottom: 1px solid var(--line); }
+
+.cd-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); padding: var(--space-4) var(--space-4) 0; }
+.cd-head h2 { font-size: var(--fs-lg); }
+.cd-close {
+  display: inline-flex; padding: var(--space-1); border: 0; border-radius: var(--radius-sm);
+  background: transparent; color: var(--muted); cursor: pointer;
+}
+.cd-close:hover:not(:disabled) { background: var(--card-2); color: var(--text); }
+.cd-close:disabled { opacity: 0.4; cursor: default; }
+
+.cd-body { padding: var(--space-3) var(--space-4); font-size: var(--fs-md); }
+.cd-error { margin: 0 var(--space-4) var(--space-3); color: var(--up); font-size: var(--fs-sm); font-weight: 600; }
+
+.cd-actions { display: flex; gap: var(--space-2); padding: 0 var(--space-4) var(--space-4); }
+.cd-actions .btn { flex: 1; padding: var(--space-2) var(--space-3); }
+.cd-actions .btn:disabled { opacity: 0.6; cursor: wait; }
+.cd-confirm:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+.cd-spin { animation: cd-rotate 0.8s linear infinite; }
+
+@keyframes cd-fade { from { opacity: 0; } }
+@keyframes cd-pop { from { opacity: 0; transform: translateY(6px) scale(0.98); } }
+@keyframes cd-rotate { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .cd-backdrop, .cd-panel { animation: none; }
+}
+
+/* 주문 확인 내용 (종목·방향·가격·수량·금액) */
+.cd-order { display: flex; flex-direction: column; gap: var(--space-3); }
+.cd-order-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); flex-wrap: wrap; }
+.cd-order-name b { font-size: var(--fs-lg); }
+.cd-order-name small { margin-left: var(--space-1); color: var(--muted); }
+.cd-order dl {
+  display: grid; grid-template-columns: auto 1fr; gap: var(--space-2) var(--space-4); margin: 0;
+  padding: var(--space-3); background: var(--card-2); border-radius: var(--radius-md);
+}
+.cd-order dt { color: var(--muted); font-size: var(--fs-sm); }
+.cd-order dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+.cd-order dd.buy { color: var(--up); font-weight: 700; }
+.cd-order dd.sell { color: var(--down); font-weight: 700; }
+.cd-order dd.total { font-weight: 700; font-size: var(--fs-lg); }
+.cd-order-note { margin: 0; color: var(--text-sub); font-size: var(--fs-sm); }
+.cd-order-fix { align-self: flex-start; }
