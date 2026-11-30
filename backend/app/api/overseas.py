@@ -14,6 +14,7 @@ from app.auth.deps import CurrentUser
 from app.core.config import settings
 from app.history.kis_minutes import KisMinuteError
 from app.overseas import account
+from app.overseas.fx import usd_krw_rate
 from app.overseas.master import OverseasMaster
 from app.strategy.engine import push_alert
 
@@ -64,17 +65,6 @@ def us_market_open(now: datetime | None = None) -> bool:
     now = (now or datetime.now(zone)).astimezone(zone)
     minutes = now.hour * 60 + now.minute
     return now.weekday() < 5 and 570 <= minutes < 960
-
-
-async def usd_krw_rate() -> tuple[float | None, str | None]:
-    try:
-        async with httpx.AsyncClient(timeout=8) as client:
-            response = await client.get("https://api.frankfurter.dev/v2/rate/USD/KRW")
-            response.raise_for_status()
-            payload = response.json()
-        return float(payload["rate"]), str(payload.get("date") or "")
-    except (httpx.HTTPError, KeyError, TypeError, ValueError):
-        return None, None
 
 
 async def _quotes(request: Request, symbols: list[str]) -> dict[str, dict]:
@@ -141,7 +131,8 @@ async def get_account(request: Request, s: SessionDep, user: CurrentUser):
         row.symbol
         for row in s.query(OverseasPosition).filter(OverseasPosition.user_id == user["id"]).all()
     ]
-    return account.snapshot(s, user["id"], await _quotes(request, held))
+    rate, rate_date = await usd_krw_rate()
+    return account.snapshot(s, user["id"], await _quotes(request, held), rate, rate_date)
 
 
 @router.post("/orders", status_code=201)
@@ -153,8 +144,9 @@ async def create_order(body: OrderIn, request: Request, s: SessionDep, user: Cur
     quote = quotes.get(body.symbol)
     if not quote:
         raise HTTPException(503, "해외주식 현재가를 확인할 수 없습니다")
+    rate, _ = await usd_krw_rate()  # 체결 당시 환율을 거래 기록에 남긴다 (못 받아도 달러 주문은 체결)
     try:
-        trade = account.place_order(s, user["id"], body.symbol, body.side, body.quantity, quote["price"])
+        trade = account.place_order(s, user["id"], body.symbol, body.side, body.quantity, quote["price"], rate)
     except account.OrderRejected as exc:
         raise HTTPException(400, str(exc)) from exc
     result = account.trade_out(trade)
@@ -174,8 +166,9 @@ async def create_order(body: OrderIn, request: Request, s: SessionDep, user: Cur
 
 
 @router.post("/account/reset")
-def reset_account(s: SessionDep, user: CurrentUser):
-    return account.reset(s, user["id"])
+async def reset_account(s: SessionDep, user: CurrentUser):
+    rate, rate_date = await usd_krw_rate()
+    return account.reset(s, user["id"], rate, rate_date)
 
 
 @router.get("/chart/{symbol}")

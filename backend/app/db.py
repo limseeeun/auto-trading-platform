@@ -63,6 +63,9 @@ _ADDED_COLUMNS = {
     "edu_trades": {"strategy_id": "INTEGER"},
     "kiwoom_settings": {"max_position_pct": "INTEGER DEFAULT 30", "max_daily_orders": "INTEGER DEFAULT 20"},
     "kiwoom_orders": {"modified_from": "INTEGER"},
+    "overseas_accounts": {"initial_fx_rate": "FLOAT"},
+    "overseas_positions": {"avg_fx_rate": "FLOAT"},
+    "overseas_trades": {"fx_rate": "FLOAT", "realized_pnl_krw": "BIGINT"},
 }
 
 

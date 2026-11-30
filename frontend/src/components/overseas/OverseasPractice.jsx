@@ -6,6 +6,7 @@ import AlertFeed from '../AlertFeed.jsx'
 import AnomalyPanel from '../AnomalyPanel.jsx'
 import TvChart from '../education/practice/TvChart.jsx'
 import { RANGES, periodChange } from '../education/practice/trade.js'
+import { fxAdvice, rateChange, rateText, signedWon, totalAssetsWon, won } from './fx.js'
 
 export default function OverseasPractice({ alerts = [] }) {
   const [overview, setOverview] = useState(null)
@@ -73,6 +74,8 @@ export default function OverseasPractice({ alerts = [] }) {
     (max, row) => Math.max(max, account?.total_assets ? row.value / account.total_assets * 100 : 0),
     0,
   )
+  const fx = account?.fx ?? null
+  const fxChange = rateChange(fx)
   const bookStep = Math.max((stock?.price ?? 1) * 0.001, 0.01)
   const asks = [3, 2, 1].map((step) => (stock?.price ?? 0) + bookStep * step)
   const bids = [1, 2, 3].map((step) => (stock?.price ?? 0) - bookStep * step)
@@ -111,10 +114,19 @@ export default function OverseasPractice({ alerts = [] }) {
           <div className="ind-card"><span>수익률</span><b className={pctClass(account.profit_rate)}>{fmtPct(account.profit_rate)}</b></div>
           <div className="ind-card"><span>달러 현금</span><b>${fmtNum(account.cash)}</b></div>
           <div className="ind-card"><span>주식 평가금액</span><b>${fmtNum(account.stock_value)}</b></div>
-          <div className="ind-card"><span>원화 환산</span><b>{overview.usd_krw ? `${fmtNum(account.total_assets * overview.usd_krw)}원` : '-'}</b></div>
+          <div className="ind-card"><span>원화 환산</span><b>{won(totalAssetsWon(account, overview.usd_krw))}</b></div>
+        </div>
+        <div className="fx-summary">
+          <div className="portfolio-summary">
+            <div><span>원화 기준 손익</span><b className={pctClass(fx?.profit_krw)}>{signedWon(fx?.profit_krw)}</b>{fx && <small className={pctClass(fx.profit_rate_krw)}>{fmtPct(fx.profit_rate_krw)}</small>}</div>
+            <div><span>주식 손익 (달러 손익 환산)</span><b className={pctClass(fx?.price_profit_krw)}>{signedWon(fx?.price_profit_krw)}</b></div>
+            <div><span>환차손익 (환율 변화)</span><b className={pctClass(fx?.fx_profit_krw)}>{signedWon(fx?.fx_profit_krw)}</b></div>
+            <div><span>환율 (시작 → 현재)</span><b>{fxChange ? `${rateText(fxChange.from)} → ${rateText(fxChange.to)}` : '-'}</b>{fxChange && <small className={pctClass(fxChange.diff)}>{fmtPct(fxChange.pct)}</small>}</div>
+          </div>
+          <p className="muted small">원화 기준 손익 = 주식 손익 + 환차손익 · {fxAdvice(fx)}</p>
         </div>
         <div className="account-foot">
-          <p className="muted small">가상 달러 $100,000로 시작 · 수수료 0.25% · 환율 {fmtNum(overview.usd_krw)}원</p>
+          <p className="muted small">가상 달러 $100,000로 시작 · 수수료 0.25% · 환율 {rateText(fx?.usd_krw ?? overview.usd_krw)}{(fx?.rate_date || overview.rate_date) ? ` (${fx?.rate_date || overview.rate_date} 기준환율)` : ''}</p>
           <button className="btn btn-ghost" onClick={reset}>초기화</button>
         </div>
       </section>
@@ -202,8 +214,13 @@ export default function OverseasPractice({ alerts = [] }) {
       <div className="practice-bottom overseas-bottom">
         <section className="card">
           <div className="card-head"><h2>보유 종목</h2><span className="muted small">{account.positions.length}종목</span></div>
-          {account.positions.length ? <table className="table clickable"><thead><tr><th>종목</th><th className="r">수량</th><th className="r">평단</th><th className="r">평가손익</th></tr></thead><tbody>{account.positions.map((row) => (
-            <tr key={row.symbol} onClick={() => setSymbol(row.symbol)}><td>{row.symbol}</td><td className="r">{row.quantity}</td><td className="r">${fmtNum(row.avg_price)}</td><td className={`r ${pctClass(row.profit)}`}>${fmtNum(row.profit)} ({fmtPct(row.profit_rate)})</td></tr>
+          {account.positions.length ? <table className="table clickable"><thead><tr><th>종목</th><th className="r">수량</th><th className="r">평단 · 매수 환율</th><th className="r">평가손익 · 원화</th></tr></thead><tbody>{account.positions.map((row) => (
+            <tr key={row.symbol} onClick={() => setSymbol(row.symbol)}>
+              <td>{row.symbol}</td>
+              <td className="r">{row.quantity}</td>
+              <td className="r">${fmtNum(row.avg_price)}<small className="fx-sub muted">{rateText(row.avg_fx_rate)}</small></td>
+              <td className={`r ${pctClass(row.profit)}`}>${fmtNum(row.profit)} ({fmtPct(row.profit_rate)})<small className={`fx-sub ${pctClass(row.profit_krw)}`}>{signedWon(row.profit_krw)}{row.fx_profit_krw != null && ` (환차 ${signedWon(row.fx_profit_krw)})`}</small></td>
+            </tr>
           ))}</tbody></table> : <p className="empty">아직 보유 종목이 없습니다.</p>}
         </section>
         <section className="card">
@@ -212,8 +229,8 @@ export default function OverseasPractice({ alerts = [] }) {
         </section>
         <section className="card">
           <div className="card-head"><h2>거래 기록</h2><span className="muted small">최근 30건</span></div>
-          {account.trades.length ? <table className="table"><thead><tr><th>종목</th><th>구분</th><th className="r">수량</th><th className="r">체결가</th></tr></thead><tbody>{account.trades.map((row) => (
-            <tr key={row.id}><td>{row.symbol}</td><td className={row.side === 'buy' ? 'up' : 'down'}>{row.side === 'buy' ? '매수' : '매도'}</td><td className="r">{row.quantity}</td><td className="r">${fmtNum(row.price)}</td></tr>
+          {account.trades.length ? <table className="table"><thead><tr><th>종목</th><th>구분</th><th className="r">수량</th><th className="r">체결가</th><th className="r">당시 환율</th></tr></thead><tbody>{account.trades.map((row) => (
+            <tr key={row.id}><td>{row.symbol}</td><td className={row.side === 'buy' ? 'up' : 'down'}>{row.side === 'buy' ? '매수' : '매도'}</td><td className="r">{row.quantity}</td><td className="r">${fmtNum(row.price)}</td><td className="r" title={row.amount_krw != null ? `체결금액 약 ${won(row.amount_krw)}` : undefined}>{rateText(row.fx_rate)}{row.realized_pnl_krw != null && <small className={`fx-sub ${pctClass(row.realized_pnl_krw)}`}>실현 {signedWon(row.realized_pnl_krw)}</small>}</td></tr>
           ))}</tbody></table> : <p className="empty">아직 거래 기록이 없습니다.</p>}
         </section>
       </div>
