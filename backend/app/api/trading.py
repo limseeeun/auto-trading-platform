@@ -59,9 +59,10 @@ class ActivateIn(BaseModel):
 
 
 class KeyIn(BaseModel):
-    # 길이·형식 검사는 엔드포인트에서 한다 (422 응답에 입력값이 그대로 실려 나가지 않게)
-    app_key: str
-    secret_key: str
+    # 길이·형식 검사는 엔드포인트에서 한다.
+    # 필드를 빠뜨리면 FastAPI 422가 나머지 입력(키 원문)을 그대로 돌려주므로 기본값을 둔다
+    app_key: str = ""
+    secret_key: str = ""
 
     def __repr__(self) -> str:
         return "KeyIn(***)"
@@ -178,11 +179,12 @@ def deactivate(s: SessionDep, user: CurrentUser):
 def register_key(env: Literal["mock", "real"], body: KeyIn, s: SessionDep, user: CurrentUser):
     """본인 키움 App Key·Secret Key 등록(바꾸기). Vault에만 저장하고 응답·로그에는 원문을 남기지 않는다"""
     if not (user_keys.valid_key(body.app_key.strip()) and user_keys.valid_key(body.secret_key.strip())):
-        raise HTTPException(400, "키 형식이 올바르지 않습니다. 키움에서 받은 App Key·Secret Key를 그대로 붙여 넣으세요")
+        raise ApiError(422, "KIWOOM_KEY_INVALID",
+                       "키 형식이 올바르지 않아요. 키움에서 받은 App Key·Secret Key를 그대로 붙여 넣으세요")
     try:
         user_keys.save(user["id"], env, body.app_key, body.secret_key)
     except user_keys.VaultUnavailable as e:
-        raise HTTPException(503, str(e)) from e
+        raise ApiError(503, "KEY_STORE_UNAVAILABLE", str(e)) from e
     return _key_changed(s, user["id"], env, "키움 키가 바뀌어 다시 활성화가 필요합니다")
 
 
@@ -191,7 +193,7 @@ def delete_key(env: Literal["mock", "real"], s: SessionDep, user: CurrentUser):
     try:
         user_keys.delete(user["id"], env)
     except user_keys.VaultUnavailable as e:
-        raise HTTPException(503, str(e)) from e
+        raise ApiError(503, "KEY_STORE_UNAVAILABLE", str(e)) from e
     return _key_changed(s, user["id"], env, "키움 키를 삭제해 실거래가 꺼졌습니다")
 
 

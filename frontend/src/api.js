@@ -217,6 +217,10 @@ export const api = {
   // 실거래 (사용자 키움 계좌)
   kwSettings: () => request('/trading/kiwoom/settings'),
   kwSaveSettings: (body) => request('/trading/kiwoom/settings', { method: 'PUT', body: JSON.stringify(body) }),
+  // 키 원문은 이 요청 본문에만 실린다. 응답에는 key_id(해시 앞부분)만 온다
+  kwSaveKey: (env, appKey, secretKey) =>
+    request(`/trading/kiwoom/keys/${env}`, { method: 'PUT', body: JSON.stringify({ app_key: appKey, secret_key: secretKey }) }),
+  kwDeleteKey: (env) => request(`/trading/kiwoom/keys/${env}`, { method: 'DELETE' }),
   kwActivate: (confirm) => request('/trading/kiwoom/activate', { method: 'POST', body: JSON.stringify({ confirm }) }),
   kwDeactivate: () => request('/trading/kiwoom/deactivate', { method: 'POST' }),
   kwAccount: () => request('/trading/kiwoom/account'),

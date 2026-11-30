@@ -51,11 +51,11 @@ def save(user_id: int, env: str, app_key: str, secret_key: str) -> KiwoomCredent
     creds = KiwoomCredentials(app_key.strip(), secret_key.strip(), env)
     path = _path(user_id, env)
     if not vault.destroy_path(path):  # KV v2 이전 버전에 옛 키가 남지 않게
-        raise VaultUnavailable("키 저장소(Vault)에 연결할 수 없습니다")
+        raise VaultUnavailable("키 저장소에 연결할 수 없어요. 잠시 뒤 다시 시도해 주세요")
     data = {"app_key": creds.app_key, "secret_key": creds.secret_key,
             "registered_at": datetime.now(timezone.utc).isoformat()}
     if not vault.write_path(path, data):
-        raise VaultUnavailable("키 저장소(Vault)에 연결할 수 없습니다")
+        raise VaultUnavailable("키 저장소에 연결할 수 없어요. 잠시 뒤 다시 시도해 주세요")
     _forget(user_id, env)
     log.info("키움 키 등록: user=%s env=%s key_id=%s", user_id, env, creds.key_id)
     return creds
@@ -63,7 +63,7 @@ def save(user_id: int, env: str, app_key: str, secret_key: str) -> KiwoomCredent
 
 def delete(user_id: int, env: str) -> None:
     if not vault.destroy_path(_path(user_id, env)):
-        raise VaultUnavailable("키 저장소(Vault)에 연결할 수 없습니다")
+        raise VaultUnavailable("키 저장소에 연결할 수 없어요. 잠시 뒤 다시 시도해 주세요")
     _forget(user_id, env)
     log.info("키움 키 삭제: user=%s env=%s", user_id, env)
 

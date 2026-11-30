@@ -68,7 +68,11 @@ def test_wrong_key_fails_activation(client):
 def test_invalid_format_rejected_without_echo(client):
     for app_key, secret in [("short", SECRET), (APP_KEY, "has space in secret key 01"), (APP_KEY, "한글키" * 8)]:
         res = register(client, app_key=app_key, secret=secret)
-        assert res.status_code == 400 and secret not in res.text and app_key not in res.text
+        assert res.status_code == 422 and res.json()["detail"]["code"] == "KIWOOM_KEY_INVALID"
+        assert secret not in res.text and app_key not in res.text
+    # 필드를 빠뜨려도 나머지 키가 에러 응답에 실려 나가지 않는다
+    res = client.put("/trading/kiwoom/keys/mock", json={"app_key": APP_KEY})
+    assert res.status_code == 422 and APP_KEY not in res.text
     assert client.put("/trading/kiwoom/keys/other", json={"app_key": APP_KEY, "secret_key": SECRET}).status_code == 422
     assert user_keys.vault.store == {}
 
@@ -115,7 +119,8 @@ def test_vault_down(client):
     register(client)
     user_keys.clear_cache()
     user_keys.vault.down = True
-    assert register(client).status_code == 503
+    res = register(client)
+    assert res.status_code == 503 and res.json()["detail"]["code"] == "KEY_STORE_UNAVAILABLE"
     assert client.delete("/trading/kiwoom/keys/mock").status_code == 503
     assert credentials.get_credentials(client.user_id, "mock") is None  # 읽지 못하면 키 없음
 
