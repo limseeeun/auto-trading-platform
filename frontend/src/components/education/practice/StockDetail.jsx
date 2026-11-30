@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api } from '../../../api.js'
 import { fmtNum, fmtPct, pctClass } from '../../../format.js'
+import PriceLimitBadge from '../../common/PriceLimitBadge.jsx'
 import { RANGES, periodChange } from './trade.js'
 import PriceAlertBox from './PriceAlertBox.jsx'
 import TvChart from './TvChart.jsx'
@@ -23,7 +24,8 @@ function fmtMarketCap(value) {
 }
 
 // 선택한 종목: 현재가, 일봉 차트 (주문은 TradeBox)
-export default function StockDetail({ symbol, info, watched, onToggleWatch, source }) {
+// limitHit: 현재가가 상한가·하한가에 닿았으면 'upper' | 'lower' (종목명 옆 배지)
+export default function StockDetail({ symbol, info, watched, onToggleWatch, source, limitHit = null }) {
   const [bars, setBars] = useState(null)
   const [barsError, setBarsError] = useState(null)
   const [range, setRange] = useState('3M')
@@ -83,6 +85,7 @@ export default function StockDetail({ symbol, info, watched, onToggleWatch, sour
             <button className={`star big ${watched ? 'on' : ''}`} onClick={() => onToggleWatch(symbol)} aria-label="관심종목">
               {watched ? '★' : '☆'}
             </button>
+            <PriceLimitBadge hit={limitHit} />
             {info.warning && <span className="warn-tag">{info.warning}</span>}
           </div>
           <small className="muted">

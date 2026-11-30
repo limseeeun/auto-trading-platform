@@ -5,6 +5,7 @@ import AlertFeed from '../AlertFeed.jsx'
 import AnomalyPanel from '../AnomalyPanel.jsx'
 import ExplainPanel, { useExplain } from '../ExplainPanel.jsx'
 import StrategyStats from '../StrategyStats.jsx'
+import { limitHit, priceLimits } from '../common/market.js'
 import { missions } from './engine.js'
 import StockBrowser from './practice/StockBrowser.jsx'
 import StockDetail from './practice/StockDetail.jsx'
@@ -22,6 +23,7 @@ export default function Practice({ onBadge, symbols = [], alerts = [], anomalies
   const [watch, setWatch] = useState({ items: [] })
   const [msg, setMsg] = useState(null)
   const [info, setInfo] = useState(null)
+  const [book, setBook] = useState(null) // TradeBox가 받은 최근 호가 (상한가·하한가 배지용)
   const [tradeFilters, setTradeFilters] = useState({ start: '', end: '', symbol: '', side: '', source: '' })
   const [tradeRows, setTradeRows] = useState(null)
   const [tradeError, setTradeError] = useState(null)
@@ -108,26 +110,23 @@ export default function Practice({ onBadge, symbols = [], alerts = [], anomalies
     setAccount(r)
   }
 
-  const order = async (code, name, side, n, opts = {}) => {
-    try {
-      const r = await api.eduOrder(code, side, n, opts)
-      forget(r.account)
-      const word = side === 'buy' ? '매수' : '매도'
-      let text
-      if (r.status === 'open') {
-        text = `${name} ${fmtNum(r.price)}원에 ${fmtNum(n)}주 ${word} 주문을 걸었어요. 가격이 닿으면 체결돼요.`
-      } else {
-        const p = r.account.positions.find((x) => x.symbol === code)
-        text = `${name} ${fmtNum(n)}주 ${word} 체결 @ ${fmtNum(r.price)}원.`
-        if (side === 'buy' && p) text += ` 평균 단가는 ${fmtNum(p.avg_price)}원이에요.`
-        if (side === 'sell') text += ` 실현손익 ${r.realized_pnl >= 0 ? '+' : ''}${fmtNum(r.realized_pnl)}원 (수수료 포함)`
-      }
-      setMsg({ ok: true, text })
-      loadTrades()
-      if (r.badges?.length) onBadge?.(r.badges)
-    } catch (e) {
-      setMsg({ ok: false, text: e.message.replace(/^"|"$/g, '') })
+  // TradeBox 주문 확인 창에서 호출. 실패하면 throw → 확인 창 안에 에러 표시 (key: Idempotency-Key)
+  const order = async (code, name, side, n, opts = {}, key) => {
+    const r = await api.eduOrder(code, side, n, opts, key)
+    forget(r.account)
+    const word = side === 'buy' ? '매수' : '매도'
+    let text
+    if (r.status === 'open') {
+      text = `${name} ${fmtNum(r.price)}원에 ${fmtNum(n)}주 ${word} 주문을 걸었어요. 가격이 닿으면 체결돼요.`
+    } else {
+      const p = r.account.positions.find((x) => x.symbol === code)
+      text = `${name} ${fmtNum(n)}주 ${word} 체결 @ ${fmtNum(r.price)}원.`
+      if (side === 'buy' && p) text += ` 평균 단가는 ${fmtNum(p.avg_price)}원이에요.`
+      if (side === 'sell') text += ` 실현손익 ${r.realized_pnl >= 0 ? '+' : ''}${fmtNum(r.realized_pnl)}원 (수수료 포함)`
     }
+    setMsg({ ok: true, text })
+    loadTrades()
+    if (r.badges?.length) onBadge?.(r.badges)
   }
 
   const cancel = async (id) => {
@@ -236,6 +235,7 @@ export default function Practice({ onBadge, symbols = [], alerts = [], anomalies
           watched={watch.items.some((x) => x.symbol === symbol)}
           onToggleWatch={toggleWatch}
           source={status?.source}
+          limitHit={book?.symbol === symbol ? limitHit(book.price ?? info?.price, priceLimits(book)) : null}
         />
         <ExplainPanel explain={explain} />
         <TradeBox
@@ -246,6 +246,8 @@ export default function Practice({ onBadge, symbols = [], alerts = [], anomalies
           onCancel={cancel}
           msg={msg}
           symbols={symbols}
+          env="paper"
+          onBook={setBook}
           strategyAccount="paper"
           autoBlock={
             symbols.some((s) => s.symbol === symbol)
