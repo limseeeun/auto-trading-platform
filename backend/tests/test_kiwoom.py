@@ -661,3 +661,94 @@ def test_kill_switch_cancels_kiwoom_orders_and_blocks_auto(client, fake, fake_re
     user_id = client.get("/auth/me").json()["id"]
     auto = asyncio.run(broker.place_order(fake_redis, user_id, "005930", "buy", 1, 70000, strategy_id=1))
     assert auto["block_code"] == "kill_switch"
+
+
+# ---------- UNKNOWN · 대사 ----------
+def _age_orders(seconds: int) -> None:
+    """주문 시각을 과거로 (UNKNOWN 대기 시간 지나게)"""
+    from datetime import datetime, timedelta, timezone
+
+    from app import db
+    from app.trading.models import KiwoomOrder
+
+    with db.new_session() as s:
+        for o in s.query(KiwoomOrder):
+            o.created_at = datetime.now(timezone.utc) - timedelta(seconds=seconds)
+        s.commit()
+
+
+def test_lost_response_becomes_unknown_then_reconciled(client, fake):
+    activate(client)
+    fake.lose_order_response = True
+    o = _buy(client, qty=3).json()
+    assert o["status"] == "UNKNOWN" and o["ord_no"] is None and "다시 넣지 마세요" in o["message"]
+    assert fake.ids().count("kt10000") == 1  # 다시 보내지 않음
+    fake.fill("0000001", 3, 70000)
+
+    report = client.post("/trading/kiwoom/reconcile").json()
+    [env] = report["envs"]
+    assert env["resolved"] == [o["id"]] and env["untracked"] == []
+    fixed = client.get("/trading/kiwoom/orders?sync=false").json()[0]
+    assert fixed["status"] == "FILLED" and fixed["ord_no"] == "0000001" and fixed["filled_qty"] == 3
+    assert client.get("/trading/kiwoom/reconcile").json()["checked_at"] == report["checked_at"]
+
+
+def test_unknown_not_at_broker_becomes_rejected_after_grace(client, fake):
+    activate(client)
+    o = _buy(client, qty=3).json()
+    fake.orders.clear()  # 키움 내역에 없는 상황
+    from app import db
+    from app.trading.models import KiwoomOrder
+
+    with db.new_session() as s:
+        row = s.get(KiwoomOrder, o["id"])
+        row.status, row.ord_no = "UNKNOWN", None
+        s.commit()
+    client.post("/trading/kiwoom/reconcile")
+    assert client.get("/trading/kiwoom/orders?sync=false").json()[0]["status"] == "UNKNOWN"  # 아직 기다림
+    _age_orders(120)
+    client.post("/trading/kiwoom/reconcile")
+    assert client.get("/trading/kiwoom/orders?sync=false").json()[0]["status"] == "REJECTED"
+
+
+def test_reconcile_reports_mismatch_and_untracked(client, fake):
+    activate(client)
+    o = _buy(client, qty=2).json()
+    fake.orders["0000099"] = {"body": {"stk_cd": "000660", "ord_qty": "1"}, "fills": [], "side": "sell"}
+    from app import db
+    from app.trading.models import KiwoomOrder
+
+    with db.new_session() as s:  # 우리 기록이 증권사보다 많이 체결된 것으로 잘못 남은 경우
+        row = s.get(KiwoomOrder, o["id"])
+        row.status, row.filled_qty = "FILLED", 2
+        s.commit()
+    [env] = client.post("/trading/kiwoom/reconcile").json()["envs"]
+    assert env["mismatches"][0]["kind"] == "filled_qty" and env["mismatches"][0]["broker"] == 0
+    assert [u["ord_no"] for u in env["untracked"]] == ["0000099"] and env["untracked"][0]["side"] == "sell"
+
+
+def test_connect_error_is_rejected_not_unknown(client, fake, monkeypatch):
+    from app.kiwoom.client import KiwoomTransportError
+
+    activate(client)
+
+    async def boom(*a, **k):
+        raise KiwoomTransportError("키움 서버에 연결할 수 없어요 (ConnectError)", maybe_sent=False)
+
+    monkeypatch.setattr("app.kiwoom.client.KiwoomTradeApi.order", boom)
+    o = _buy(client, qty=1).json()
+    assert o["status"] == "REJECTED" and "ConnectError" in o["message"]
+
+
+def test_redis_down_blocks_real_order(client, fake, monkeypatch):
+    from redis.exceptions import ConnectionError as RedisConnectionError
+
+    activate(client)
+
+    async def down(*a, **k):
+        raise RedisConnectionError("redis down")
+
+    monkeypatch.setattr("app.trading.risk.daily_loss", down)
+    o = _buy(client, qty=1).json()
+    assert o["status"] == "BLOCKED" and o["block_code"] == "risk_unavailable"
+    assert "kt10000" not in fake.ids()

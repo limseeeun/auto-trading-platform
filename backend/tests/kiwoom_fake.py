@@ -24,6 +24,7 @@ class FakeKiwoom:
         self.token_count = 0
         self.tokens: set[str] = set()
         self.assets = 10_000_000  # 추정예탁자산
+        self.lose_order_response = False  # True면 다음 주문은 접수해 두고 응답 대신 시간 초과
         self.next_ord = 1
         self.orders: dict[str, dict] = {}
         self.fail_next: dict[str, tuple[int, int, str]] = {}  # api-id → (http, return_code, msg)
@@ -91,7 +92,10 @@ class FakeKiwoom:
         if api_id in ("kt10000", "kt10001"):
             no = f"{self.next_ord:07d}"
             self.next_ord += 1
-            self.orders[no] = {"body": body, "fills": []}
+            self.orders[no] = {"body": body, "fills": [], "side": "buy" if api_id == "kt10000" else "sell"}
+            if self.lose_order_response:  # 주문은 들어갔는데 응답이 오다가 끊김
+                self.lose_order_response = False
+                raise httpx.ReadTimeout("응답 시간 초과", request=req)
             return httpx.Response(200, json={**ok, "ord_no": no, "dmst_stex_tp": "KRX"})
         if api_id == "kt10002":
             if body["orig_ord_no"] not in self.orders:
@@ -106,9 +110,13 @@ class FakeKiwoom:
             return httpx.Response(200, json={**ok, "ord_no": f"{self.next_ord:07d}",
                                              "base_orig_ord_no": body["orig_ord_no"]})
         if api_id == "kt00009":
-            rows = [{"ord_no": no, "stk_cd": o["body"]["stk_cd"], "ord_qty": o["body"]["ord_qty"],
-                     "cntr_qty": str(q), "cntr_uv": str(p)}
-                    for no, o in self.orders.items() for q, p in o["fills"]]
+            def row(no, o, q, p):
+                side = "+매수" if o.get("side", "buy") == "buy" else "-매도"
+                return {"ord_no": no, "stk_cd": o["body"]["stk_cd"], "ord_qty": o["body"]["ord_qty"],
+                        "io_tp_nm": side, "cntr_qty": str(q), "cntr_uv": str(p)}
+
+            # 체결 건별 행 + 아직 체결이 없는 주문은 체결 수량 0인 행
+            rows = [row(no, o, q, p) for no, o in self.orders.items() for q, p in (o["fills"] or [(0, 0)])]
             return httpx.Response(200, json={**ok, "acnt_ord_cntr_prst_array": rows})
         return httpx.Response(200, json={"return_code": 8104, "return_msg": f"미지원 API {api_id}"})
 

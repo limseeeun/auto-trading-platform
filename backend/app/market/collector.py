@@ -12,7 +12,7 @@ import json
 import logging
 
 from aiokafka import AIOKafkaProducer
-from aiokafka.errors import KafkaConnectionError
+from aiokafka.errors import KafkaConnectionError, KafkaError
 
 from app.core.config import settings
 from app.market.sources import create_source
@@ -39,6 +39,16 @@ async def start_producer() -> AIOKafkaProducer:
             await asyncio.sleep(3)
 
 
+async def send(producer, tick: dict) -> bool:
+    """시세 한 건 보내기. Kafka가 잠깐 안 되면 그 시세는 버린다 (실시간 시세라 늦게 보내도 쓸모가 없다)"""
+    try:
+        await producer.send(settings.price_topic, tick, key=tick["symbol"])
+        return True
+    except KafkaError as e:
+        log.warning("Kafka 전송 실패, 시세 버림 (%s): %s", tick.get("symbol"), e)
+        return False
+
+
 async def run() -> None:
     import redis.asyncio as aioredis
 
@@ -51,11 +61,11 @@ async def run() -> None:
         if hasattr(source, "stream"):  # 키움: 실시간 WebSocket
             async for ticks in source.stream():
                 for tick in ticks:
-                    await producer.send(settings.price_topic, tick, key=tick["symbol"])
+                    await send(producer, tick)
         else:  # 모의 시세: 1초마다 생성
             while True:
                 for tick in source.next_ticks():
-                    await producer.send(settings.price_topic, tick, key=tick["symbol"])
+                    await send(producer, tick)
                 await asyncio.sleep(settings.tick_interval_sec)
     finally:
         await producer.stop()
