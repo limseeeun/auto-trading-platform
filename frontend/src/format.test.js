@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { anomalyLevel, canUseExit, conditionLabel, exitLabel, fmtPct, indicatorLabel, orderStatusLabel, PRESETS, speechText, tradeSource, toApiConditions, toFormCondition, toStrategyPayload } from './format.js'
+import { anomalyLevel, canUseExit, conditionLabel, exitLabel, fmtPct, fmtShortDateTime, indicatorLabel, orderStatusLabel, PRESETS, speechText, tradeSource, toApiConditions, toFormCondition, toStrategyPayload } from './format.js'
 
 describe('indicatorLabel', () => {
   it('지표 이름과 기간을 표시한다', () => {
@@ -151,5 +151,31 @@ describe('이상거래 경보 등급', () => {
     expect(anomalyLevel('caution').label).toBe('주의')
     expect(anomalyLevel('high')).toEqual({ key: 'warning', label: '경고' })
     expect(anomalyLevel(undefined).label).toBe('주의')
+  })
+})
+
+describe('fmtShortDateTime (거래 기록 짧은 날짜)', () => {
+  const now = new Date(2026, 10, 30, 21, 0) // 2026-11-30 21:00 (로컬 시각)
+
+  it('올해 거래는 월.일 시:분', () => {
+    expect(fmtShortDateTime(new Date(2026, 10, 30, 19, 52).toISOString(), now)).toBe('11.30 19:52')
+    expect(fmtShortDateTime(new Date(2026, 0, 5, 9, 3).toISOString(), now)).toBe('01.05 09:03')
+  })
+
+  it('지난해 이전 거래는 연.월.일', () => {
+    expect(fmtShortDateTime(new Date(2025, 10, 30, 19, 52).toISOString(), now)).toBe('25.11.30')
+    expect(fmtShortDateTime(new Date(2009, 1, 3, 10, 0).toISOString(), now)).toBe('09.02.03')
+  })
+
+  it('시간대 표시가 없으면 UTC로 읽는다 (fmtDateTime과 같은 규칙)', () => {
+    const utc = new Date(Date.UTC(2026, 10, 30, 10, 52))
+    const local = `${String(utc.getMonth() + 1).padStart(2, '0')}.${String(utc.getDate()).padStart(2, '0')} ${String(utc.getHours()).padStart(2, '0')}:52`
+    expect(fmtShortDateTime('2026-11-30T10:52:00', now)).toBe(local)
+  })
+
+  it('값이 없거나 날짜가 아니면 -', () => {
+    expect(fmtShortDateTime(null, now)).toBe('-')
+    expect(fmtShortDateTime('', now)).toBe('-')
+    expect(fmtShortDateTime('not-a-date', now)).toBe('-')
   })
 })

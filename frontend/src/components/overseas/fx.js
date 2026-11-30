@@ -8,7 +8,17 @@ export const won = (n) => (n == null ? '-' : `${num(n)}원`)
 // 손익처럼 부호가 필요한 원화 금액
 export const signedWon = (n) => (n == null ? '-' : `${n > 0 ? '+' : ''}${num(n)}원`)
 
-export const rateText = (rate) => (rate == null ? '-' : `${Number(rate).toLocaleString('ko-KR')}원`)
+// 소수 2자리 고정 + 천 단위 (환율·달러 공통)
+const fixed2 = (n) => Number(n).toLocaleString('ko-KR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+const isNum = (n) => n != null && n !== '' && Number.isFinite(Number(n))
+
+export const rateText = (rate) => (isNum(rate) ? `${fixed2(rate)}원` : '-')
+
+// 달러 금액: $1,234.50 / 음수는 -$12.30
+export const usd = (n) => (isNum(n) ? `${Number(n) < 0 ? '-' : ''}$${fixed2(Math.abs(Number(n)))}` : '-')
+
+// 손익처럼 부호가 필요한 달러 금액: +$12.30 / -$12.30 / $0.00
+export const signedUsd = (n) => (isNum(n) && Number(n) > 0 ? `+${usd(n)}` : usd(n))
 
 // 원화 환산 총자산. 백엔드 값이 없으면 화면이 가진 현재 환율로 단순 환산한다
 export function totalAssetsWon(account, usdKrw) {

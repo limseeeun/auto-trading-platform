@@ -1,6 +1,7 @@
 // 타임머신 거래 복기 리포트: 화면 표시용 계산·정렬·매매 연결·포맷 (순수 함수, 단위 테스트 대상)
 // 응답 형식은 docs/review-report.md, backend/app/timemachine/review.py 참고
 import { fmtNum, fmtWon } from '../../format.js'
+import { usd } from '../overseas/fx.js'
 
 // 기준 조정 범위 (백엔드 Query: stop_loss_pct 0 초과 50 이하, concentration_pct 0 초과 100 이하)
 export const CRITERIA = {
@@ -10,7 +11,7 @@ export const CRITERIA = {
 
 // 해외 세션이면 달러, 국내면 원 (ManualTrading의 money와 같은 방식)
 export const isOverseas = ({ market, currency } = {}) => market === 'overseas' || currency === 'USD'
-export const moneyFormatter = (overseas) => (value) => (overseas ? `$${fmtNum(value)}` : fmtWon(value))
+export const moneyFormatter = (overseas) => (value) => (overseas ? usd(value) : fmtWon(value))
 
 // 점수 등급 → 화면 톤 (주가 상승·하락 색과 겹치지 않게 ok/accent/warn 사용)
 const GRADE_TONES = { 좋음: 'good', 보통: 'fair', '개선 필요': 'poor' }

@@ -1,41 +1,48 @@
 import { useCallback, useEffect, useState } from 'react'
+import { Bell } from 'lucide-react'
 import { api } from '../../../api.js'
 import { fmtNum } from '../../../format.js'
+import { alertTargetError } from './trade.js'
 
 export default function PriceAlertBox({ symbol, name, price }) {
   const [direction, setDirection] = useState('below')
   const [target, setTarget] = useState('')
   const [items, setItems] = useState([])
-  const [message, setMessage] = useState('')
+  const [message, setMessage] = useState(null) // { ok, text }
 
   const load = useCallback(() => api.priceAlerts(symbol).then(setItems).catch(() => setItems([])), [symbol])
   useEffect(() => {
     setTarget('')
-    setMessage('')
+    setMessage(null)
     load()
   }, [symbol, load])
 
   const create = async () => {
-    const value = Number(target)
-    if (!value) return setMessage('목표 가격을 입력해 주세요')
+    const error = alertTargetError(target)
+    if (error) return setMessage({ ok: false, text: error })
     try {
-      await api.createPriceAlert({ symbol, name, direction, target_price: value })
-      setMessage('가격 알림을 설정했어요')
+      await api.createPriceAlert({ symbol, name, direction, target_price: Number(target) })
+      setMessage({ ok: true, text: '가격 알림을 설정했어요' })
       load()
     } catch (e) {
-      setMessage(e.message.replace(/^"|"$/g, ''))
+      setMessage({ ok: false, text: e.message })
     }
   }
 
   const remove = async (id) => {
-    await api.deletePriceAlert(id)
-    load()
+    try {
+      await api.deletePriceAlert(id)
+      setMessage(null)
+      load()
+    } catch (e) {
+      setMessage({ ok: false, text: `알림을 삭제하지 못했어요: ${e.message}` })
+    }
   }
 
   return (
     <div className="price-alert-box">
       <div className="fundamentals-head">
-        <b>🔔 가격 알림</b>
+        <b className="price-alert-title"><Bell size={14} aria-hidden /> 가격 알림</b>
         <small className="muted">전략과 별개로 목표가만 알려드려요</small>
       </div>
       <div className="price-alert-form">
@@ -47,7 +54,7 @@ export default function PriceAlertBox({ symbol, name, price }) {
         <span>원</span>
         <button className="btn" onClick={create}>알림 설정</button>
       </div>
-      {message && <p className="muted price-alert-message">{message}</p>}
+      {message && <p className={`${message.ok ? 'msg-ok' : 'msg-err'} price-alert-message`}>{message.text}</p>}
       {items.length > 0 && (
         <div className="price-alert-list">
           {items.map((item) => (
