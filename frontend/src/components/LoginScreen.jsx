@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { Bot, History, Moon, ShieldAlert, Sun } from 'lucide-react'
 import { api, auth } from '../api.js'
+import RiskNotice from './common/RiskNotice.jsx'
+import { allConsented, consentMissingText, emptyConsent } from './common/riskConsent.js'
 
 const FEATURES = [
   [Bot, '자동매매', '보조지표 조건을 만들면 실시간 시세로 자동 모의 주문'],
@@ -25,12 +27,24 @@ export default function LoginScreen({ theme, onToggleTheme }) {
   const [password, setPassword] = useState('')
   const [err, setErr] = useState(null)
   const [loading, setLoading] = useState(false)
+  const [consent, setConsent] = useState(() => emptyConsent('signup')) // 회원가입 위험 고지 체크 상태
+  const consentOk = allConsented(consent, 'signup')
+  const missing = mode === 'register' ? consentMissingText(consent, 'signup') : null
+
+  // 로그인 모드로 바꾸면 동의 체크를 처음부터 다시 받게 초기화
+  const switchMode = (next) => {
+    setMode(next)
+    setErr(null)
+    if (next === 'login') setConsent(emptyConsent('signup'))
+  }
 
   const submit = async (e) => {
     e.preventDefault()
+    if (mode === 'register' && !consentOk) return
     setErr(null)
     setLoading(true)
     try {
+      // TODO: 동의 버전 서버 저장은 백엔드 API 나오면 연결 (RISK_NOTICE_VERSION + 동의 항목을 register 요청에 함께 보내기)
       const res = mode === 'login' ? await api.login(username, password) : await api.register(username, password)
       auth.set(res)
     } catch (e2) {
@@ -67,10 +81,10 @@ export default function LoginScreen({ theme, onToggleTheme }) {
 
       <form className="login-card" onSubmit={submit}>
         <div className="seg">
-          <button type="button" className={mode === 'login' ? 'on' : ''} onClick={() => setMode('login')}>
+          <button type="button" className={mode === 'login' ? 'on' : ''} onClick={() => switchMode('login')}>
             로그인
           </button>
-          <button type="button" className={mode === 'register' ? 'on' : ''} onClick={() => setMode('register')}>
+          <button type="button" className={mode === 'register' ? 'on' : ''} onClick={() => switchMode('register')}>
             회원가입
           </button>
         </div>
@@ -89,9 +103,11 @@ export default function LoginScreen({ theme, onToggleTheme }) {
           />
         </label>
         {mode === 'register' && <p className="muted small">아이디는 영문·숫자 3자 이상, 비밀번호는 8자 이상</p>}
-        <button className="btn btn-primary" disabled={loading}>
+        {mode === 'register' && <RiskNotice variant="signup" value={consent} onChange={setConsent} />}
+        <button className="btn btn-primary" disabled={loading || !!missing} aria-describedby={missing ? 'signup-consent-missing' : undefined}>
           {loading ? '처리 중...' : mode === 'login' ? '로그인' : '가입하고 시작하기'}
         </button>
+        {missing && <p id="signup-consent-missing" className="muted small">{missing}</p>}
         {err && <p className="msg-err">{err}</p>}
       </form>
     </div>
