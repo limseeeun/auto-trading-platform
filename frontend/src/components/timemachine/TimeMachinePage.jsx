@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from '../../api.js'
 import MarketTabs from '../overseas/MarketTabs.jsx'
-import OverseasPage from '../overseas/OverseasPage.jsx'
 import Backtest from './Backtest.jsx'
 import ManualTrading from './ManualTrading.jsx'
 
@@ -9,10 +8,16 @@ export default function TimeMachinePage() {
   const [mode, setMode] = useState('manual')
   const [market, setMarket] = useState('domestic')
   const [symbols, setSymbols] = useState(null)
+  const [overseasSymbols, setOverseasSymbols] = useState([])
 
   useEffect(() => {
     api.historySymbols().then(setSymbols).catch(() => setSymbols([]))
   }, [])
+
+  useEffect(() => {
+    if (market !== 'overseas' || overseasSymbols.length) return
+    api.overseasOverview().then((data) => setOverseasSymbols(data.stocks)).catch(() => setOverseasSymbols([]))
+  }, [market, overseasSymbols.length])
 
   if (!symbols) return <p className="empty">과거 시세 불러오는 중...</p>
   const synthetic = symbols.some((s) => s.source === 'synthetic')
@@ -28,7 +33,16 @@ export default function TimeMachinePage() {
         <MarketTabs market={market} onChange={setMarket} />
       </div>
       {market === 'overseas' ? (
-        <OverseasPage context="timemachine" />
+        <>
+          <div className="tm-top">
+            <div className="seg">
+              <button className="on">직접 매매</button>
+              <button disabled title="다음 PR에서 추가합니다">자동 백테스트</button>
+            </div>
+            <span className="notice ok"><b>한국투자 실제 미국주식 일봉</b>으로 과거 시장을 재생합니다</span>
+          </div>
+          {overseasSymbols.length ? <ManualTrading symbols={overseasSymbols} market="overseas" /> : <p className="empty">해외 종목을 불러오는 중...</p>}
+        </>
       ) : (
         <>
       <div className="tm-top">

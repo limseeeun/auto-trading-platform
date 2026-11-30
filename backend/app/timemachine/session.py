@@ -23,7 +23,16 @@ class SessionError(ValueError):
     pass
 
 
-def create(bars: list[dict], symbol: str, name: str, start_date: str, initial_cash: float) -> dict:
+def create(
+    bars: list[dict],
+    symbol: str,
+    name: str,
+    start_date: str,
+    initial_cash: float,
+    *,
+    fee_pct: float = FEE_PCT,
+    currency: str = "KRW",
+) -> dict:
     idx = next((i for i, b in enumerate(bars) if b["date"] >= start_date), None)
     if idx is None or idx < WARMUP or idx > len(bars) - 20:
         raise SessionError(f"시작일은 {bars[WARMUP]['date']} ~ {bars[-20]['date']} 사이여야 합니다")
@@ -34,6 +43,8 @@ def create(bars: list[dict], symbol: str, name: str, start_date: str, initial_ca
         "start_index": idx,
         "cursor": idx,
         "initial_cash": float(initial_cash),
+        "fee_pct": float(fee_pct),
+        "currency": currency,
         "cash": float(initial_cash),
         "qty": 0,
         "avg_price": 0.0,
@@ -69,6 +80,7 @@ def view(st: dict, bars: list[dict]) -> dict:
     ]
     price = bars[cur]["close"]
     equity = _equity(st, price)
+    decimals = 2 if st.get("currency") == "USD" else 0
     return {
         "id": st["id"],
         "symbol": st["symbol"],
@@ -81,15 +93,16 @@ def view(st: dict, bars: list[dict]) -> dict:
         "price": price,
         "chart": chart,
         "account": {
-            "cash": round(st["cash"]),
+            "cash": round(st["cash"], decimals),
             "qty": st["qty"],
-            "avg_price": round(st["avg_price"]),
-            "equity": round(equity),
+            "avg_price": round(st["avg_price"], decimals),
+            "equity": round(equity, decimals),
             "return_pct": round((equity / st["initial_cash"] - 1) * 100, 2),
             "unrealized_pct": round((price / st["avg_price"] - 1) * 100, 2) if st["qty"] else None,
         },
         "trades": st["trades"],
         "finished": st["finished"],
+        "currency": st.get("currency", "KRW"),
     }
 
 
@@ -109,7 +122,7 @@ def order(st: dict, bars: list[dict], side: str, qty: int) -> dict:
     if st["finished"]:
         raise SessionError("이미 종료된 세션입니다")
     price = bars[st["cursor"]]["close"]
-    fee = FEE_PCT / 100
+    fee = st.get("fee_pct", FEE_PCT) / 100
     if qty <= 0:
         raise SessionError("수량은 1 이상이어야 합니다")
     if side == "buy":
@@ -169,7 +182,7 @@ def finish(st: dict, bars: list[dict]) -> dict:
                 p["sell_conditions"],
                 start_index=s,
                 initial_cash=st["initial_cash"],
-                fee_pct=FEE_PCT,
+                fee_pct=st.get("fee_pct", FEE_PCT),
             )["metrics"]
             compare.append(
                 {
@@ -183,13 +196,17 @@ def finish(st: dict, bars: list[dict]) -> dict:
 
     return {
         "period": {"start": period[0]["date"], "end": period[-1]["date"], "days": len(period)},
+        "currency": st.get("currency", "KRW"),
         "metrics": mine,
         "ranking": compare,
         "equity": [
             {
                 "date": p["date"],
-                "equity": round(p["equity"]),
-                "buy_and_hold": round(st["initial_cash"] * b["close"] / first),
+                "equity": round(p["equity"], 2 if st.get("currency") == "USD" else 0),
+                "buy_and_hold": round(
+                    st["initial_cash"] * b["close"] / first,
+                    2 if st.get("currency") == "USD" else 0,
+                ),
             }
             for p, b in zip(st["equity"], period, strict=False)
         ],
