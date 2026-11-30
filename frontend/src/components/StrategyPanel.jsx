@@ -1,8 +1,14 @@
 import { useEffect, useState } from 'react'
+import { OctagonX } from 'lucide-react'
 import { api } from '../api.js'
 import { canUseExit, conditionLabel, exitLabel, PRESETS, toStrategyPayload } from '../format.js'
 import { ConditionList, emptyCond, signalCond } from './ConditionEditor.jsx'
 import { usePolling } from '../hooks.js'
+import { useKillSwitch } from './common/killSwitch.js'
+import { apiErrorText } from './common/orderErrors.js'
+import './StrategyPanel.css'
+
+const KILL_SWITCH_LOCK = '긴급 정지 중이라 전략을 켤 수 없어요. 화면 위 띠에서 해제한 뒤 켜세요'
 
 const PRESET_HELP = ['presetRsiBuy', 'presetGoldenCross', 'presetBollingerBuy', 'presetRsiSell', 'presetDeadCross']
 
@@ -13,6 +19,7 @@ export default function StrategyPanel({ symbols, selected, beginner = false, fix
   const { data: strategies } = usePolling(api.strategies, 5000, [tick])
   const refresh = () => setTick((t) => t + 1)
   const [msg, setMsg] = useState(null)
+  const killSwitch = useKillSwitch()
   const [form, setForm] = useState({ name: '', symbol: selected, side: 'buy', quantity: 10, cooldown_sec: 60, account: 'paper', take_profit_pct: '', stop_loss_pct: '', conditions: [signalCond()] })
   const set = (patch) => setForm((f) => ({ ...f, ...patch }))
   useEffect(() => {
@@ -33,17 +40,28 @@ export default function StrategyPanel({ symbols, selected, beginner = false, fix
         : '전략이 등록됐어요. 조건을 만족하면 자동으로 모의 주문이 실행됩니다.' })
       refresh()
     } catch (err) {
-      setMsg({ ok: false, text: `등록 실패: ${err.message}` })
+      setMsg({ ok: false, text: `등록 실패: ${apiErrorText(err)}` })
     }
   }
 
   const toggle = async (s) => {
+    if (!s.enabled && killSwitch.active) return setMsg({ ok: false, text: KILL_SWITCH_LOCK })
     const { id, created_at, ...body } = s // eslint-disable-line no-unused-vars
-    await api.updateStrategy(id, { ...body, enabled: !s.enabled })
+    try {
+      await api.updateStrategy(id, { ...body, enabled: !s.enabled })
+    } catch (err) {
+      // 다른 탭에서 긴급 정지한 경우 등: 상태를 다시 받아 스위치를 잠근다
+      if (err.code === 'KILL_SWITCH_ACTIVE') killSwitch.refresh()
+      setMsg({ ok: false, text: err.code === 'KILL_SWITCH_ACTIVE' ? KILL_SWITCH_LOCK : apiErrorText(err) })
+    }
     refresh()
   }
   const remove = async (id) => {
-    await api.deleteStrategy(id)
+    try {
+      await api.deleteStrategy(id)
+    } catch (err) {
+      setMsg({ ok: false, text: apiErrorText(err) })
+    }
     refresh()
   }
   const list = (strategies ?? []).filter(
@@ -117,6 +135,12 @@ export default function StrategyPanel({ symbols, selected, beginner = false, fix
       </form>
 
       <div className="strategy-list">
+        {killSwitch.active && (
+          <p className="sp-kill-note" role="status">
+            <OctagonX size={14} aria-hidden="true" />
+            긴급 정지 중이라 전략을 켤 수 없어요. 해제해도 전략은 꺼진 채로 남으니 하나씩 다시 켜세요
+          </p>
+        )}
         {list.length === 0 && <p className="empty">{fixedSymbol ? '이 종목에 ' : ''}등록된 전략이 없어요</p>}
         {list.map((s) => (
           <div key={s.id} className={`strategy-item ${s.enabled ? '' : 'off'}`}>
@@ -128,7 +152,16 @@ export default function StrategyPanel({ symbols, selected, beginner = false, fix
               <div className="muted small">{s.conditions.map(conditionLabel).join('  그리고  ')}</div>
             </div>
             <div className="row-actions">
-              <button className={`switch ${s.enabled ? 'on' : ''}`} onClick={() => toggle(s)} title={s.enabled ? '끄기' : '켜기'}><i /></button>
+              {/* 긴급 정지 중에는 켜기만 막는다 (끄기는 언제나 가능). 비활성 버튼은 title이 잘 안 떠서 감싼 span에 안내 */}
+              <span className="sp-switch-wrap" title={!s.enabled && killSwitch.active ? KILL_SWITCH_LOCK : undefined}>
+                <button
+                  className={`switch ${s.enabled ? 'on' : ''}`}
+                  onClick={() => toggle(s)}
+                  title={s.enabled ? '끄기' : killSwitch.active ? KILL_SWITCH_LOCK : '켜기'}
+                  aria-label={s.enabled ? `${s.name} 끄기` : `${s.name} 켜기`}
+                  disabled={!s.enabled && killSwitch.active}
+                ><i /></button>
+              </span>
               <button className="icon-btn" onClick={() => remove(s.id)} title="삭제">🗑</button>
             </div>
           </div>

@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { checkOrder, errText, isOpen, keyStatus, lossRatio, orderAmount, statusInfo, toOrderBody } from './logic.js'
+import {
+  RISK_DEFAULTS, blockReason, canCancel, canModify, checkOrder, dailyOrderProgress, errText, isOpen, keyStatus, lossRatio,
+  modifiedToMap, openOrderCancelable, openOrderModifiable, orderAmount, orderStatusView, riskSettingsProblem, statusInfo, toOrderBody, unknownOrderWarning,
+} from './logic.js'
 
 const on = { enabled: true, max_order_amount: 1_000_000 }
 
@@ -32,7 +35,9 @@ describe('주문 금액·검사', () => {
 describe('표시', () => {
   it('상태 라벨과 미체결 여부', () => {
     expect(statusInfo('BLOCKED').label).toBe('차단')
-    expect(statusInfo('UNKNOWN').label).toBe('UNKNOWN')
+    expect(statusInfo('UNKNOWN').label).toBe('확인 중')
+    expect(statusInfo('MODIFIED').label).toBe('정정됨')
+    expect(statusInfo('SOMETHING_NEW').label).toBe('SOMETHING_NEW')
     expect(isOpen({ status: 'PARTIAL' })).toBe(true)
     expect(isOpen({ status: 'FILLED' })).toBe(false)
   })
@@ -58,5 +63,130 @@ describe('등록된 키 표시', () => {
     expect(r.missing).toContain('실전 계좌')
     expect(keyStatus({ env: 'mock', keys: { mock: { registered: false }, real: { registered: false } } }).text).toBe('등록된 키움 키가 없어요')
     expect(keyStatus(null)).toBe(null)
+  })
+})
+
+describe('주문 상태 배지 (BLOCKED·MODIFIED·UNKNOWN)', () => {
+  it('BLOCKED: block_code 사유 + 서버 문장', () => {
+    const v = orderStatusView({ id: 1, status: 'BLOCKED', block_code: 'max_position_pct', message: '종목 비중 한도 초과: 매수 후 42% > 30%' })
+    expect(v.label).toBe('차단')
+    expect(v.cls).toBe('st-bad')
+    expect(v.rowCls).toBe('rt-row-blocked')
+    expect(v.note).toBe('한 종목 비중 한도를 넘어 주문을 막았어요 · 종목 비중 한도 초과: 매수 후 42% > 30%')
+  })
+
+  it('BLOCKED: 모르는 사유 코드면 서버 문장만, 둘 다 없으면 note 없음', () => {
+    expect(orderStatusView({ status: 'BLOCKED', block_code: 'new_rule', message: '새 규칙' }).note).toBe('새 규칙')
+    expect(orderStatusView({ status: 'BLOCKED' }).note).toBeNull()
+  })
+
+  it('block_code는 대소문자 상관없이 (정정 에러 code는 대문자)', () => {
+    expect(blockReason('kill_switch')).toContain('긴급 정지')
+    expect(blockReason('MAX_DAILY_ORDERS')).toContain('주문 횟수')
+    expect(blockReason('risk_unavailable')).toContain('위험 제한')
+    expect(blockReason(undefined)).toBeNull()
+    expect(blockReason('PRICE_ABOVE_UPPER_LIMIT')).toBeNull()
+  })
+
+  it('MODIFIED: 새 주문의 modified_from으로 "→ #88로 정정"', () => {
+    const orders = [
+      { id: 88, status: 'SUBMITTED', modified_from: 87 },
+      { id: 87, status: 'MODIFIED' },
+      { id: 86, status: 'MODIFIED' },
+    ]
+    const to = modifiedToMap(orders)
+    expect(to.get(87)).toBe(88)
+    expect(orderStatusView(orders[1], to)).toMatchObject({ label: '정정됨', cls: 'st-off', note: '→ #88로 정정', rowCls: 'rt-row-modified' })
+    // 새 주문이 목록 밖(이전 페이지)이면 일반 안내
+    expect(orderStatusView(orders[2], to).note).toBe('새 주문으로 정정됐어요')
+    // 새 주문 쪽은 원래 주문 번호를 알려 준다
+    expect(orderStatusView(orders[0], to).note).toBe('#87에서 정정')
+  })
+
+  it('UNKNOWN: 노란 확인 중 배지와 다시 넣지 말라는 안내', () => {
+    const v = orderStatusView({ id: 3, status: 'UNKNOWN' })
+    expect(v).toMatchObject({ label: '확인 중', cls: 'st-unknown', rowCls: 'rt-row-unknown' })
+    expect(v.note).toBe('증권사에 접수됐는지 확인하고 있어요. 같은 주문을 다시 넣지 마세요')
+  })
+
+  it('일반 상태는 note 없음', () => {
+    expect(orderStatusView({ id: 1, status: 'FILLED' })).toMatchObject({ label: '체결', note: null, rowCls: '' })
+  })
+})
+
+describe('정정·취소 버튼', () => {
+  it('지정가는 정정·취소, 시장가는 취소만, UNKNOWN은 둘 다 숨김', () => {
+    expect(canModify({ status: 'SUBMITTED', order_type: 'limit' })).toBe(true)
+    expect(canCancel({ status: 'PARTIAL', order_type: 'limit' })).toBe(true)
+    expect(canModify({ status: 'SUBMITTED', order_type: 'market' })).toBe(false)
+    expect(canCancel({ status: 'SUBMITTED', order_type: 'market' })).toBe(true)
+    expect(canCancel({ status: 'PARTIAL', order_type: 'market' })).toBe(true)
+    expect(canModify({ status: 'UNKNOWN', order_type: 'market' })).toBe(false)
+    expect(canCancel({ status: 'UNKNOWN', order_type: 'market' })).toBe(false)
+    expect(canCancel({ status: 'FILLED', order_type: 'market' })).toBe(false)
+    expect(canModify({ status: 'UNKNOWN', order_type: 'limit' })).toBe(false)
+    expect(canCancel({ status: 'UNKNOWN', order_type: 'limit' })).toBe(false)
+    expect(canModify({ status: 'FILLED', order_type: 'limit' })).toBe(false)
+    expect(canModify({ status: 'MODIFIED', order_type: 'limit' })).toBe(false)
+  })
+
+  it('가상계좌 미체결 행(status 없음)도 판단', () => {
+    expect(openOrderModifiable({ id: 1, price: 70000 })).toBe(true)
+    expect(openOrderCancelable({ id: 1, price: 70000 })).toBe(true)
+    expect(openOrderModifiable({ id: 1, order_type: 'market' })).toBe(false)
+    expect(openOrderCancelable({ id: 1, order_type: 'market' })).toBe(true)
+    expect(openOrderCancelable({ id: 1, status: 'UNKNOWN' })).toBe(false)
+  })
+})
+
+describe('확인 중 주문 경고', () => {
+  const orders = [
+    { symbol: '005930', side: 'buy', status: 'UNKNOWN' },
+    { symbol: '005930', side: 'buy', status: 'UNKNOWN' },
+    { symbol: '005930', side: 'sell', status: 'SUBMITTED' },
+    { symbol: '000660', side: 'sell', status: 'UNKNOWN' },
+  ]
+  it('같은 종목·같은 방향의 UNKNOWN만 센다', () => {
+    expect(unknownOrderWarning(orders, '005930', 'buy')).toContain('확인 중인 매수 주문이 2건')
+    expect(unknownOrderWarning(orders, '005930', 'sell')).toBeNull()
+    expect(unknownOrderWarning(orders, '000660', 'buy')).toBeNull()
+    expect(unknownOrderWarning(orders, '000660', 'sell')).toContain('매도 주문이 1건')
+    expect(unknownOrderWarning(undefined, '005930', 'buy')).toBeNull()
+  })
+})
+
+describe('위험 제한 설정', () => {
+  const ok = { max_position_pct: 30, max_daily_orders: 20 }
+  it('기본값', () => {
+    expect(RISK_DEFAULTS).toEqual({ max_position_pct: 30, max_daily_orders: 20 })
+  })
+  it('범위 안의 정수면 통과 (입력칸 문자열도)', () => {
+    expect(riskSettingsProblem(ok)).toBeNull()
+    expect(riskSettingsProblem({ max_position_pct: '1', max_daily_orders: '200' })).toBeNull()
+    expect(riskSettingsProblem({ max_position_pct: '100', max_daily_orders: '1' })).toBeNull()
+  })
+  it('범위 밖·소수·빈칸이면 안내', () => {
+    expect(riskSettingsProblem({ ...ok, max_position_pct: 0 })).toMatch('종목 비중')
+    expect(riskSettingsProblem({ ...ok, max_position_pct: 101 })).toMatch('1~100%')
+    expect(riskSettingsProblem({ ...ok, max_position_pct: 12.5 })).toMatch('종목 비중')
+    expect(riskSettingsProblem({ ...ok, max_position_pct: '' })).toMatch('종목 비중')
+    expect(riskSettingsProblem({ ...ok, max_daily_orders: 201 })).toMatch('1~200회')
+    expect(riskSettingsProblem({ ...ok, max_daily_orders: 0 })).toMatch('주문 횟수')
+    expect(riskSettingsProblem({ ...ok, max_daily_orders: '' })).toMatch('주문 횟수')
+  })
+})
+
+describe('오늘 주문 수 진행', () => {
+  it('횟수·비율과 80% 이상 경고', () => {
+    expect(dailyOrderProgress({ today_order_count: 7, max_daily_orders: 20 })).toEqual({ count: 7, max: 20, ratio: 0.35, warn: false })
+    expect(dailyOrderProgress({ today_order_count: 16, max_daily_orders: 20 }).warn).toBe(true)
+    expect(dailyOrderProgress({ today_order_count: 15, max_daily_orders: 20 }).warn).toBe(false)
+    expect(dailyOrderProgress({ today_order_count: 25, max_daily_orders: 20 }).ratio).toBe(1)
+  })
+  it('예전 서버(필드 없음)면 표시하지 않는다', () => {
+    expect(dailyOrderProgress({ max_daily_orders: 20 })).toBeNull()
+    expect(dailyOrderProgress({ today_order_count: 3 })).toBeNull()
+    expect(dailyOrderProgress(null)).toBeNull()
+    expect(dailyOrderProgress({ today_order_count: 0, max_daily_orders: 20 }).count).toBe(0)
   })
 })

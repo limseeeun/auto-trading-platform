@@ -105,6 +105,9 @@ export const api = {
       method: 'POST', body: JSON.stringify({ symbol, side, quantity, ...opts }), ...idem(idempotencyKey),
     }),
   eduCancelOrder: (id) => request(`/edu/account/orders/${id}`, { method: 'DELETE' }),
+  // 미체결 주문 정정 (명세 3-1): body { price, quantity } (수량은 줄이기만). 응답은 eduOrder와 같은 형식
+  eduModifyOrder: (id, body, idempotencyKey) =>
+    request(`/edu/account/orders/${id}`, { method: 'PATCH', body: JSON.stringify(body), ...idem(idempotencyKey) }),
   eduOrderbook: (code) => request(`/edu/orderbook/${code}`),
   eduReset: () => request('/edu/account/reset', { method: 'POST' }),
   eduWatchlist: () => request('/edu/watchlist'),
@@ -171,6 +174,14 @@ export const api = {
   kwOrder: (body, idempotencyKey) =>
     request('/trading/kiwoom/orders', { method: 'POST', body: JSON.stringify(body), ...idem(idempotencyKey) }),
   kwCancel: (id) => request(`/trading/kiwoom/orders/${id}/cancel`, { method: 'POST' }),
+  // 미체결 주문 정정 (명세 3-2): 키움은 새 주문번호를 만든다 → 응답은 새 주문 (modified_from = 원래 주문 id)
+  kwModifyOrder: (id, body, idempotencyKey) =>
+    request(`/trading/kiwoom/orders/${id}/modify`, { method: 'POST', body: JSON.stringify(body), ...idem(idempotencyKey) }),
+  // 긴급 정지 (명세 6): 모든 자동매매·실거래를 한 번에 멈춘다
+  killSwitchOn: (cancelOpenOrders = true) =>
+    request('/trading/kill-switch', { method: 'POST', body: JSON.stringify({ cancel_open_orders: !!cancelOpenOrders }) }),
+  killSwitchStatus: () => request('/trading/kill-switch'),
+  killSwitchOff: () => request('/trading/kill-switch', { method: 'DELETE' }),
   kwOrderbook: (code) => request(`/market/orderbook/${code}`), // 키움 실시간 호가
 }
 

@@ -1,0 +1,24 @@
+/* 미체결 주문 정정 창 (디자인 토큰만 사용: styles.css :root) */
+.mo-form { gap: var(--space-2); }
+.mo-form .cd-order-note .buy { color: var(--up); font-weight: 700; }
+.mo-form .cd-order-note .sell { color: var(--down); font-weight: 700; }
+
+.mo-field { display: flex; flex-direction: column; gap: var(--space-1); margin-top: var(--space-1); font-size: var(--fs-sm); color: var(--text-sub); }
+.mo-field input {
+  width: 100%; padding: var(--space-2) var(--space-3);
+  background: var(--card-2); color: var(--text);
+  border: 1px solid var(--line); border-radius: var(--radius-md);
+  font: inherit; font-size: var(--fs-lg); font-variant-numeric: tabular-nums;
+}
+.mo-field input:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 1px; }
+.mo-field input.mo-bad { border-color: var(--up); color: var(--up); box-shadow: 0 0 0 2px var(--up-soft); }
+.mo-field input:disabled { opacity: 0.6; }
+
+.mo-hint { color: var(--muted); font-size: var(--fs-xs); }
+.mo-fix { align-self: flex-start; color: var(--up); border-color: var(--up); }
+
+.mo-problem { margin: var(--space-1) 0 0; color: var(--up); font-size: var(--fs-sm); font-weight: 600; }
+.mo-problem.quiet { color: var(--muted); font-weight: 400; }
+
+/* 입력이 잘못돼 잠긴 확인 버튼은 '기다리는 중' 커서가 아니라 금지 커서 */
+.cd-panel:not([aria-busy='true']) .cd-actions .btn:disabled { cursor: not-allowed; }

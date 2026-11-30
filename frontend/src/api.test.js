@@ -76,6 +76,44 @@ describe('request() 에러 변환과 Idempotency-Key 헤더', () => {
     expect(fetch.mock.calls[0][1].headers).not.toHaveProperty('Idempotency-Key')
   })
 
+  it('정정: 가상계좌는 PATCH, 키움은 POST .../modify (둘 다 Idempotency-Key)', async () => {
+    const fetch = stubFetch(200, { status: 'open' })
+    await api.eduModifyOrder(12, { price: 71500, quantity: 5 }, 'k-edu')
+    let [url, init] = fetch.mock.calls[0]
+    expect(url).toBe('/api/edu/account/orders/12')
+    expect(init.method).toBe('PATCH')
+    expect(init.headers['Idempotency-Key']).toBe('k-edu')
+    expect(JSON.parse(init.body)).toEqual({ price: 71500, quantity: 5 })
+
+    await api.kwModifyOrder(87, { price: 71500, quantity: 5 }, 'k-kw')
+    ;[url, init] = fetch.mock.calls[1]
+    expect(url).toBe('/api/trading/kiwoom/orders/87/modify')
+    expect(init.method).toBe('POST')
+    expect(init.headers['Idempotency-Key']).toBe('k-kw')
+  })
+
+  it('정정 에러 MODIFY_QTY_INCREASE는 max_quantity를 data로', async () => {
+    stubFetch(422, { detail: { code: 'MODIFY_QTY_INCREASE', message: '수량을 늘릴 수 없어요', max_quantity: 3 } })
+    const err = await api.kwModifyOrder(87, { price: 71500, quantity: 9 }, 'k').catch((e) => e)
+    expect(err.code).toBe('MODIFY_QTY_INCREASE')
+    expect(err.data.max_quantity).toBe(3)
+  })
+
+  it('긴급 정지: 켜기 POST(cancel_open_orders), 상태 GET, 해제 DELETE', async () => {
+    const fetch = stubFetch(200, { active: true })
+    await api.killSwitchOn(true)
+    await api.killSwitchOn(false)
+    await api.killSwitchStatus()
+    await api.killSwitchOff()
+    const calls = fetch.mock.calls.map(([url, init]) => [url, init.method ?? 'GET', init.body && JSON.parse(init.body)])
+    expect(calls).toEqual([
+      ['/api/trading/kill-switch', 'POST', { cancel_open_orders: true }],
+      ['/api/trading/kill-switch', 'POST', { cancel_open_orders: false }],
+      ['/api/trading/kill-switch', 'GET', undefined],
+      ['/api/trading/kill-switch', 'DELETE', undefined],
+    ])
+  })
+
   it('장 상태는 GET /market/session', async () => {
     const fetch = stubFetch(200, { status: 'open', accepting_orders: true })
     await expect(api.marketSession()).resolves.toEqual({ status: 'open', accepting_orders: true })

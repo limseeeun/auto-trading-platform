@@ -9,3 +9,12 @@
 /* 라이트 모드: 매수·매도 탭에 마우스를 올려도 빨강·파랑 유지 (공통 탭의 보라 hover 규칙 덮어쓰기) */
 :root[data-theme='light'] .trade-tabs button.on.buy:hover { background: var(--up); }
 :root[data-theme='light'] .trade-tabs button.on.sell:hover { background: var(--down); }
+/* 미체결 행의 정정·취소 버튼, 주문 확인 창 경고 (확인 중인 같은 주문) */
+.tb-row-actions { white-space: nowrap; }
+.tb-row-actions .btn + .btn { margin-left: var(--space-1); }
+.tb-confirm-warn {
+  margin: 0; padding: var(--space-2) var(--space-3);
+  background: var(--warn-soft); border: 1px solid var(--warn); border-radius: var(--radius-md);
+  color: var(--warn); font-size: var(--fs-sm); font-weight: 600;
+}
+:root[data-theme='light'] .tb-confirm-warn { background: color-mix(in srgb, var(--warn) 10%, var(--card)); }
