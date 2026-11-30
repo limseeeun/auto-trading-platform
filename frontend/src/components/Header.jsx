@@ -2,6 +2,7 @@ import { LogOut, Moon, Sun, User, Volume2, VolumeX } from 'lucide-react'
 import { api, auth } from '../api.js'
 import { usePolling } from '../hooks.js'
 import { PAGE_INFO, PAGES } from '../navigation.js'
+import { KillSwitchButton } from './common/KillSwitch.jsx'
 
 const LABEL = { kafka: 'Kafka', redis: 'Redis', postgres: 'DB', vault: 'Vault', ai: 'AI' }
 
@@ -43,6 +44,7 @@ export default function Header({ voice, onToggleVoice, wsConnected, page, onPage
             <i /> 실시간
           </span>
         </div>
+        <KillSwitchButton />
         <button className={`btn ${voice ? 'btn-on' : ''}`} onClick={onToggleVoice}>
           {voice ? <Volume2 size={16} aria-hidden /> : <VolumeX size={16} aria-hidden />}
           {voice ? '음성 알림 켜짐' : '음성 알림 꺼짐'}

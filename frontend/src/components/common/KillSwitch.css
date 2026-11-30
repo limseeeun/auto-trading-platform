@@ -1,0 +1,71 @@
+/* 긴급 정지 버튼·띠, 시세 지연 띠 (디자인 토큰만 사용: styles.css :root) */
+
+/* 헤더와 상단 띠를 함께 화면 위에 고정 */
+.app-top { position: sticky; top: 0; z-index: 10; }
+
+/* 헤더 버튼 */
+.btn.ks-btn {
+  background: var(--up-soft); color: var(--up); border-color: var(--up);
+  font-weight: 700;
+}
+.btn.ks-btn:hover:not(:disabled) { background: var(--up); color: var(--card); border-color: var(--up); }
+.btn.ks-btn:focus-visible { outline: 2px solid var(--up); outline-offset: 2px; }
+.btn.ks-btn.on:disabled { opacity: 1; cursor: default; background: var(--up); color: var(--card); }
+
+/* 확인·결과 창 내용 */
+.ks-confirm, .ks-result { display: flex; flex-direction: column; gap: var(--space-3); }
+.ks-lead { margin: 0; font-weight: 700; color: var(--text); }
+.ks-list { margin: 0; padding-left: var(--space-4); display: flex; flex-direction: column; gap: var(--space-1); color: var(--text-sub); font-size: var(--fs-sm); }
+.ks-check {
+  display: flex; align-items: center; gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  background: var(--card-2); border: 1px solid var(--line); border-radius: var(--radius-md);
+  cursor: pointer; font-weight: 600;
+}
+.ks-check input { width: 16px; height: 16px; accent-color: var(--up); }
+.ks-check small { color: var(--muted); font-weight: 400; }
+
+.ks-failed {
+  padding: var(--space-3);
+  background: var(--up-soft); border: 1px solid var(--up); border-radius: var(--radius-md);
+  color: var(--text); font-size: var(--fs-sm);
+}
+.ks-failed p { display: flex; gap: var(--space-2); margin: 0 0 var(--space-2); color: var(--up); font-weight: 700; }
+.ks-failed p .lucide { margin-top: 2px; }
+.ks-failed ul { margin: 0; padding-left: var(--space-4); display: flex; flex-direction: column; gap: var(--space-1); }
+.ks-failed b { color: var(--up); }
+
+/* 긴급 정지 중 띠 */
+.ks-band {
+  display: flex; flex-direction: column; gap: var(--space-1);
+  padding: var(--space-2) var(--space-4);
+  background: color-mix(in srgb, var(--up) 16%, var(--card));
+  border-bottom: 2px solid var(--up);
+  color: var(--text); font-size: var(--fs-md);
+}
+.ks-band-main { display: flex; align-items: center; justify-content: center; gap: var(--space-2); flex-wrap: wrap; }
+.ks-band-main > b, .ks-band-main > .lucide { color: var(--up); }
+.ks-band-text { color: var(--text); }
+.btn.ks-release {
+  padding: 2px var(--space-3); margin-left: var(--space-2);
+  background: var(--card); color: var(--up); border-color: var(--up); font-weight: 700;
+}
+.btn.ks-release:hover { background: var(--up); color: var(--card); }
+.ks-band-failed {
+  display: flex; align-items: center; justify-content: center; gap: var(--space-1); flex-wrap: wrap;
+  margin: 0; color: var(--up); font-size: var(--fs-sm); font-weight: 700;
+}
+
+/* 시세 지연 띠 */
+.feed-band {
+  display: flex; align-items: center; justify-content: center; gap: var(--space-2); flex-wrap: wrap;
+  padding: var(--space-2) var(--space-4);
+  background: color-mix(in srgb, var(--warn) 16%, var(--card));
+  border-bottom: 1px solid var(--warn);
+  color: var(--text-sub); font-size: var(--fs-sm);
+}
+.feed-band b, .feed-band .lucide { color: var(--warn); }
+
+/* 라이트 모드: 연한 배경 위 빨강·주황 글자가 흐려 보이지 않게 배경을 조금 옅게 */
+:root[data-theme='light'] .ks-band { background: color-mix(in srgb, var(--up) 10%, var(--card)); }
+:root[data-theme='light'] .feed-band { background: color-mix(in srgb, var(--warn) 10%, var(--card)); }
