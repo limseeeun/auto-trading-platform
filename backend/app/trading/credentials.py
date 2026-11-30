@@ -1,13 +1,13 @@
 """사용자 키움 키 조회
 
-키 등록·저장(Vault)은 다른 담당자가 구현한다. 이 모듈은 '사용자 ID와 서버로 키를 꺼내는 함수' 하나만 약속한다.
+이 모듈은 '사용자 ID와 서버로 키를 꺼내는 함수' 하나만 약속한다.
 
     get_credentials(user_id: int, env: "mock" | "real") -> KiwoomCredentials | None
 
-키 등록 기능을 만들면 앱 시작 시 set_provider(내_함수)를 호출해 연결한다.
-(내_함수는 동기 함수, 키가 없으면 None. 키 원문을 로그에 남기지 않기)
+키 등록·저장(Vault)은 app/trading/user_keys.py. app/main.py가 set_provider(user_keys.provider)로 연결한다.
+(provider는 동기 함수, 키가 없으면 None. 키 원문을 로그에 남기지 않기)
 
-그 전까지는 KIWOOM_DEV_USE_TEAM_KEY=true일 때 모든 사용자가 팀 모의투자 키를 쓴다 (mock 서버만).
+본인 키가 없고 KIWOOM_DEV_USE_TEAM_KEY=true면 팀 모의투자 키를 쓴다 (mock 서버만, 개발용).
 """
 
 from collections.abc import Callable
@@ -19,13 +19,13 @@ from app.kiwoom.client import KiwoomCredentials
 Provider = Callable[[int, str], KiwoomCredentials | None]
 
 
-def _dev_provider(user_id: int, env: str) -> KiwoomCredentials | None:
+def dev_provider(user_id: int, env: str) -> KiwoomCredentials | None:
     if settings.kiwoom_dev_use_team_key and env == "mock" and platform.team_env() == "mock":
         return platform.team_credentials()
     return None
 
 
-_provider: Provider = _dev_provider
+_provider: Provider = dev_provider
 
 
 def set_provider(provider: Provider) -> None:
@@ -34,7 +34,7 @@ def set_provider(provider: Provider) -> None:
 
 
 def reset_provider() -> None:
-    set_provider(_dev_provider)
+    set_provider(dev_provider)
 
 
 def get_credentials(user_id: int, env: str) -> KiwoomCredentials | None:

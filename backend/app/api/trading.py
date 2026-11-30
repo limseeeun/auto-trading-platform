@@ -6,6 +6,10 @@
   3. 전략의 account를 "kiwoom"으로 두면 자동매매 엔진이 이 설정으로 주문
   POST /trading/kiwoom/deactivate   언제든 즉시 끄기
   POST /trading/kill-switch         긴급 정지: 내 자동매매 전부 멈춤 (전략 끄기 + 실거래 끄기 + 미체결 취소)
+
+키 등록
+  PUT    /trading/kiwoom/keys/{env}  본인 App Key·Secret Key 등록(바꾸기) → Vault에 저장
+  DELETE /trading/kiwoom/keys/{env}  삭제. 켜져 있던 서버의 키를 바꾸거나 지우면 실거래가 꺼진다
 """
 
 import asyncio
@@ -29,7 +33,7 @@ from app.kiwoom.client import KiwoomError
 from app.market import limits as price_limits
 from app.market import session as market_session
 from app.strategy.engine import push_alert
-from app.trading import broker, credentials, kill_switch, reconcile, risk
+from app.trading import broker, credentials, kill_switch, reconcile, risk, user_keys
 from app.trading.models import KiwoomOrder, KiwoomSetting
 
 router = APIRouter(prefix="/trading/kiwoom", tags=["real-trading"])
@@ -52,6 +56,15 @@ class SettingsIn(BaseModel):
 
 class ActivateIn(BaseModel):
     confirm: str  # 서버별 확인 문구를 그대로 입력
+
+
+class KeyIn(BaseModel):
+    # 길이·형식 검사는 엔드포인트에서 한다 (422 응답에 입력값이 그대로 실려 나가지 않게)
+    app_key: str
+    secret_key: str
+
+    def __repr__(self) -> str:
+        return "KeyIn(***)"
 
 
 class OrderIn(BaseModel):
@@ -158,6 +171,36 @@ def deactivate(s: SessionDep, user: CurrentUser):
     st = _get_setting(s, user["id"])
     st.enabled, st.disabled_reason = False, "사용자가 정지했습니다"
     s.commit()
+    return _settings_out(st)
+
+
+@router.put("/keys/{env}")
+def register_key(env: Literal["mock", "real"], body: KeyIn, s: SessionDep, user: CurrentUser):
+    """본인 키움 App Key·Secret Key 등록(바꾸기). Vault에만 저장하고 응답·로그에는 원문을 남기지 않는다"""
+    if not (user_keys.valid_key(body.app_key.strip()) and user_keys.valid_key(body.secret_key.strip())):
+        raise HTTPException(400, "키 형식이 올바르지 않습니다. 키움에서 받은 App Key·Secret Key를 그대로 붙여 넣으세요")
+    try:
+        user_keys.save(user["id"], env, body.app_key, body.secret_key)
+    except user_keys.VaultUnavailable as e:
+        raise HTTPException(503, str(e)) from e
+    return _key_changed(s, user["id"], env, "키움 키가 바뀌어 다시 활성화가 필요합니다")
+
+
+@router.delete("/keys/{env}")
+def delete_key(env: Literal["mock", "real"], s: SessionDep, user: CurrentUser):
+    try:
+        user_keys.delete(user["id"], env)
+    except user_keys.VaultUnavailable as e:
+        raise HTTPException(503, str(e)) from e
+    return _key_changed(s, user["id"], env, "키움 키를 삭제해 실거래가 꺼졌습니다")
+
+
+def _key_changed(s: Session, user_id: int, env: str, reason: str) -> dict:
+    """켜져 있던 서버의 키가 바뀌거나 지워지면 실거래를 끈다 (다시 확인 문구·연결 확인을 거치도록)"""
+    st = _get_setting(s, user_id)
+    if st.enabled and st.env == env:
+        st.enabled, st.disabled_reason = False, reason
+        s.commit()
     return _settings_out(st)
 
 
