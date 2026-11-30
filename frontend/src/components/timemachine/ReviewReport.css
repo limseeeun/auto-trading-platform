@@ -1,0 +1,172 @@
+/* 타임머신 거래 복기 리포트 (디자인 토큰만 사용 → 라이트·다크 모두 styles.css 토큰을 따른다)
+   등급 색은 주가 상승·하락(--up/--down)과 겹치지 않게: 좋음 --ok, 보통 --accent, 개선 필요 --warn */
+
+.rr {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--line);
+}
+.rr-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2); flex-wrap: wrap; }
+.rr-head h3 { margin: 0; font-size: var(--fs-lg); }
+.rr-sub { display: flex; align-items: center; gap: 6px; margin: 0; font-size: var(--fs-md); flex-wrap: wrap; }
+.rr-sub svg { color: var(--warn); }
+
+.rr-note {
+  display: flex; align-items: center; gap: 6px; margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--accent-soft); color: var(--accent-text);
+  font-size: var(--fs-sm);
+}
+
+/* 기준 조정 */
+.rr-criteria {
+  display: flex; align-items: flex-end; gap: var(--space-3); flex-wrap: wrap;
+  padding: var(--space-3);
+  border: 1px solid var(--line); border-radius: var(--radius-md);
+  background: var(--card-2);
+}
+.rr-criteria-title { display: flex; align-items: center; gap: 6px; align-self: center; font-weight: 600; font-size: var(--fs-sm); color: var(--text-sub); }
+.rr-criteria label { display: flex; flex-direction: column; gap: 4px; font-size: var(--fs-sm); color: var(--text-sub); }
+.rr-criteria input { width: 96px; }
+.rr-criteria input[aria-invalid='true'] { border-color: var(--warn); }
+.rr-criteria .btn { display: inline-flex; align-items: center; gap: 6px; }
+.rr-criteria-err { flex-basis: 100%; margin: 0; font-size: var(--fs-sm); color: var(--warn); }
+
+/* 점수 카드 */
+.rr-score {
+  --tone: var(--accent);
+  --tone-soft: var(--accent-soft);
+  display: flex; align-items: center; gap: var(--space-4);
+  padding: var(--space-4);
+  border: 1px solid var(--line); border-left: 4px solid var(--tone);
+  border-radius: var(--radius);
+  background: var(--card-2);
+}
+.rr-tone-good { --tone: var(--ok); --tone-soft: var(--ok-soft); }
+.rr-tone-fair { --tone: var(--accent-text); --tone-soft: var(--accent-soft); }
+.rr-tone-poor { --tone: var(--warn); --tone-soft: var(--warn-soft); }
+.rr-gauge { position: relative; flex: none; width: 96px; height: 96px; }
+.rr-gauge svg { display: block; }
+.rr-gauge-track { fill: none; stroke: var(--line); stroke-width: 8; }
+.rr-gauge-fill { fill: none; stroke: var(--tone); stroke-width: 8; stroke-linecap: round; transition: stroke-dasharray var(--dur) var(--ease); }
+.rr-gauge-num { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.1; }
+.rr-gauge-num b { font-size: var(--fs-2xl); color: var(--text); }
+.rr-gauge-num small { font-size: var(--fs-xs); color: var(--muted); }
+.rr-score-body { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.rr-grade {
+  align-self: flex-start;
+  padding: 2px 10px; border-radius: var(--radius-pill);
+  background: var(--tone-soft); color: var(--tone);
+  font-size: var(--fs-sm); font-weight: 700;
+}
+.rr-headline { margin: 0; color: var(--text); line-height: 1.5; }
+.rr-counts { display: flex; gap: var(--space-3); flex-wrap: wrap; font-size: var(--fs-sm); color: var(--text-sub); }
+.rr-counts b { color: var(--text); }
+
+/* 규칙 카드 */
+.rr-rules { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--space-2); }
+.rr-rule {
+  display: flex; flex-direction: column; gap: 6px;
+  padding: var(--space-3);
+  border: 1px solid var(--line); border-radius: var(--radius-md);
+  background: var(--card-2);
+}
+.rr-rule header { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2); }
+.rr-rule h4 { margin: 0; font-size: var(--fs-md); }
+.rr-rule-count { flex: none; font-size: var(--fs-sm); color: var(--warn); }
+.rr-rule-count b { font-size: var(--fs-lg); }
+.rr-rule-desc { margin: 0; font-size: var(--fs-sm); color: var(--text-sub); line-height: 1.5; }
+.rr-rule-advice { margin: 0; font-size: var(--fs-sm); color: var(--text); line-height: 1.5; }
+.rr-rule.is-quiet { opacity: 0.55; }
+.rr-rule.is-quiet .rr-rule-count { color: var(--muted); }
+
+/* 축하 / 매매 없음 */
+.rr-clean, .rr-empty {
+  display: flex; align-items: center; gap: var(--space-3);
+  padding: var(--space-4);
+  border-radius: var(--radius);
+}
+.rr-clean { background: var(--ok-soft); color: var(--ok); }
+.rr-clean b { color: var(--text); }
+.rr-clean p { margin: 4px 0 0; font-size: var(--fs-sm); color: var(--text-sub); }
+.rr-empty { justify-content: center; background: var(--card-2); color: var(--muted); }
+.rr-empty p { margin: 0; color: var(--text-sub); }
+
+/* 지적 사항: 차트 + 타임라인 */
+.rr-findings { display: flex; flex-direction: column; gap: var(--space-3); }
+.rr-chart { padding: var(--space-2); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--card); }
+.rr-timeline { list-style: none; margin: 0; padding: 0 0 0 var(--space-3); border-left: 2px solid var(--line); display: flex; flex-direction: column; gap: var(--space-2); }
+.rr-timeline li { position: relative; }
+.rr-timeline li::before {
+  content: ''; position: absolute; left: calc(-1 * var(--space-3) - 6px); top: 16px;
+  width: 10px; height: 10px; border-radius: 50%;
+  background: var(--card); border: 2px solid var(--muted);
+}
+.rr-timeline li:has(.rr-sev-high)::before { border-color: var(--warn); background: var(--warn); }
+.rr-item {
+  width: 100%; display: flex; flex-direction: column; gap: 6px; text-align: left;
+  padding: var(--space-3);
+  border: 1px solid var(--line); border-radius: var(--radius-md);
+  background: var(--card-2); color: var(--text);
+  font: inherit; cursor: pointer;
+  transition: border-color var(--dur) var(--ease), background-color var(--dur) var(--ease);
+}
+.rr-item:hover { background: var(--card-3); }
+.rr-item:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.rr-item.is-focus { border-color: var(--accent); background: var(--accent-soft); }
+.rr-item-head { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+.rr-item-date { color: var(--text-sub); font-size: var(--fs-sm); }
+.rr-item-msg { line-height: 1.5; }
+.rr-item-trade { display: flex; align-items: center; gap: 6px var(--space-3); flex-wrap: wrap; font-size: var(--fs-sm); color: var(--text-sub); }
+.rr-item-trade svg { flex: none; }
+.rr-holding { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: var(--radius-pill); background: var(--card-3); color: var(--text); }
+
+.rr-badge { padding: 1px 8px; border-radius: var(--radius-pill); font-size: var(--fs-xs); font-weight: 700; border: 1px solid transparent; }
+.rr-badge-high { background: var(--warn-soft); color: var(--warn); border-color: var(--warn); }
+.rr-badge-medium { background: var(--card-3); color: var(--text-sub); border-color: var(--line-strong); }
+
+/* DailyChart의 복기 표시 (marks, focusDate) */
+.review-legend { color: var(--warn); }
+.review-mark .recharts-reference-dot-dot { stroke: var(--warn); fill: none; }
+.review-mark-medium .recharts-reference-dot-dot { stroke-dasharray: 3 2; }
+.review-mark.is-focus .recharts-reference-dot-dot { stroke: var(--accent); stroke-width: 3; stroke-dasharray: none; }
+.review-focus .recharts-reference-line-line { stroke: var(--accent); }
+
+.rr-disclaimer { margin: 0; padding-top: var(--space-2); border-top: 1px dashed var(--line); font-size: var(--fs-xs); color: var(--muted); line-height: 1.5; }
+
+.rr-spin { animation: rr-spin 0.9s linear infinite; }
+@keyframes rr-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .rr-spin { animation: none; } }
+
+/* 중간 점검 창 */
+.rr-modal {
+  position: fixed; inset: 0; z-index: 1000;
+  display: grid; place-items: center;
+  padding: var(--space-4);
+  background: color-mix(in srgb, var(--bg) 82%, transparent);
+}
+.rr-modal-panel {
+  width: min(920px, 100%); max-height: calc(100vh - 2 * var(--space-4));
+  display: flex; flex-direction: column;
+  border: 1px solid var(--line-strong); border-radius: var(--radius-lg);
+  background: var(--card); color: var(--text);
+  outline: none;
+}
+.rr-modal-head { display: flex; align-items: center; justify-content: space-between; padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--line); }
+.rr-modal-head h2 { margin: 0; font-size: var(--fs-lg); }
+.rr-modal-close { display: inline-flex; padding: 6px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--card-2); color: var(--text); cursor: pointer; }
+.rr-modal-close:hover { background: var(--card-3); }
+.rr-modal-body { overflow-y: auto; padding: 0 var(--space-4) var(--space-4); }
+.rr-modal-body .rr { border-top: 0; }
+.rr-loading { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-5) 0; margin: 0; color: var(--text-sub); }
+
+@media (max-width: 600px) {
+  .rr-score { flex-direction: column; align-items: flex-start; }
+  .rr-criteria input { width: 80px; }
+}
+
+/* 진행 화면의 '중간 점검' 버튼 */
+.tm-check-btn { display: inline-flex; align-items: center; gap: 6px; }

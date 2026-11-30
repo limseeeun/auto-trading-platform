@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
+import { ClipboardCheck } from 'lucide-react'
 import { api } from '../../api.js'
 import { fmtNum, fmtPct, fmtWon, pctClass } from '../../format.js'
 import DailyChart, { EquityChart } from './DailyChart.jsx'
 import MarketEvents from './MarketEvents.jsx'
+import ReviewReport, { ReviewModal } from './ReviewReport.jsx'
 import { periodLabel, sessionRange } from './overseasRange.js'
 import SymbolSearch from './SymbolSearch.jsx'
 
@@ -78,7 +80,7 @@ function Setup({ symbols, onStart, market = 'domestic' }) {
   )
 }
 
-function Result({ result, onRestart }) {
+function Result({ result, view, market, onRestart }) {
   const max = Math.max(...result.ranking.map((r) => Math.abs(r.return_pct)), 1)
   return (
     <div className="tm-result">
@@ -102,6 +104,17 @@ function Result({ result, onRestart }) {
         ))}
       </div>
       <EquityChart rows={result.equity} label="나의 자산" />
+      {result.review && (
+        <ReviewReport
+          review={result.review}
+          trades={view.trades}
+          chart={view.chart}
+          events={view.events}
+          market={market}
+          currency={result.currency ?? view.currency}
+          sessionId={view.id}
+        />
+      )}
     </div>
   )
 }
@@ -114,6 +127,7 @@ export default function ManualTrading({ symbols, market = 'domestic' }) {
   const [speed, setSpeed] = useState(SPEEDS[0].ms)
   const [msg, setMsg] = useState(null)
   const busy = useRef(false)
+  const [check, setCheck] = useState(null) // 중간 점검: { loading, review, error, trades, chart, events }
 
   const call = async (fn) => {
     if (busy.current) return
@@ -148,10 +162,23 @@ export default function ManualTrading({ symbols, market = 'domestic' }) {
   const restart = () => {
     setView(null)
     setResult(null)
+    setCheck(null)
+  }
+  // 중간 점검: 지금 날짜까지의 매매로 복기 (그 시점 차트·매매를 같이 고정해 둔다)
+  const midCheck = async () => {
+    setPlaying(false)
+    const snapshot = { trades: view.trades, chart: view.chart, events: view.events }
+    setCheck({ loading: true, ...snapshot })
+    try {
+      const review = await api.tmReview(view.id)
+      setCheck((c) => c && { ...c, loading: false, review })
+    } catch (e) {
+      setCheck((c) => c && { ...c, loading: false, error: e.message })
+    }
   }
 
   if (!view) return <Setup symbols={symbols} onStart={setView} market={market} />
-  if (result) return <Result result={result} onRestart={restart} />
+  if (result) return <Result result={result} view={view} market={market} onRestart={restart} />
 
   const a = view.account
   const maxBuy = Math.floor(a.cash / (view.price * (market === 'overseas' ? 1.0025 : 1.00015)))
@@ -177,9 +204,29 @@ export default function ManualTrading({ symbols, market = 'domestic' }) {
           </select>
           <button className="btn" onClick={() => step(1)} disabled={playing || view.days_left === 0}>다음 날 ›</button>
           <button className="btn" onClick={() => step(5)} disabled={playing || view.days_left === 0}>+5일 »</button>
+          <button className="btn tm-check-btn" onClick={midCheck} disabled={check?.loading}>
+            <ClipboardCheck size={15} aria-hidden="true" />
+            중간 점검
+          </button>
           <button className="btn btn-primary" onClick={finish}>종료하고 결과 보기</button>
         </div>
       </div>
+
+      <ReviewModal open={Boolean(check)} loading={check?.loading} error={check?.error} onClose={() => setCheck(null)}>
+        {check?.review && (
+          <ReviewReport
+            review={check.review}
+            trades={check.trades}
+            chart={check.chart}
+            events={check.events}
+            market={market}
+            currency={view.currency}
+            sessionId={view.id}
+            inProgress
+            title="지금까지의 거래 복기"
+          />
+        )}
+      </ReviewModal>
 
       <div className="tm-grid">
         <section className="card">
