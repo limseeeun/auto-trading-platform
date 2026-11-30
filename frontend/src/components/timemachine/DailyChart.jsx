@@ -55,7 +55,9 @@ function PriceTooltip({ active, payload, label }) {
 }
 
 // 일봉 차트: 종가 + SMA5·SMA20 + 볼린저밴드, 매매 표시, 이상거래 표시, RSI
-export default function DailyChart({ rows, points = [], anomalies = [], events = [], height = 280 }) {
+// marks: 거래 복기 지적 날짜 [{ date, severity }] (선택), focusDate: 강조할 날짜 (선택)
+// 스타일은 className(.review-mark, .review-focus)으로 받아서 ReviewReport.css의 토큰 색을 쓴다
+export default function DailyChart({ rows, points = [], anomalies = [], events = [], height = 280, marks = [], focusDate = null }) {
   const [chartMode, setChartMode] = useState('line')
   const data = rows.map((r) => ({
     ...r,
@@ -67,6 +69,7 @@ export default function DailyChart({ rows, points = [], anomalies = [], events =
   const byDate = Object.fromEntries(data.map((r) => [r.date, r]))
   const anomalyDates = [...new Set(anomalies.map((a) => a.timestamp))].filter((d) => dates.has(d))
   const eventDates = [...new Set(events.map((event) => event.date))].filter((d) => dates.has(d))
+  const reviewMarks = marks.filter((m) => dates.has(m.date))
 
   return (
     <>
@@ -92,6 +95,7 @@ export default function DailyChart({ rows, points = [], anomalies = [], events =
         <span className="down">▼ 매도</span>
         <span style={{ color: '#f5a623' }}>● AI·룰 이상거래</span>
         <span style={{ color: '#b9afff' }}>◆ 뉴스·주요 사건</span>
+        {marks.length > 0 && <span className="review-legend">◎ 복기 지적</span>}
       </div>
       <ResponsiveContainer width="100%" height={height}>
         <ComposedChart data={data} margin={{ top: 10, right: 8, left: 0, bottom: 0 }}>
@@ -120,6 +124,20 @@ export default function DailyChart({ rows, points = [], anomalies = [], events =
               fill="#7c6cf2"
               stroke="#d7d1ff"
               label={{ value: '◆', position: 'top', fill: '#b9afff', fontSize: 12 }}
+            />
+          ))}
+          {focusDate && dates.has(focusDate) && (
+            <ReferenceLine x={focusDate} className="review-focus" strokeWidth={2} strokeDasharray="4 3" />
+          )}
+          {reviewMarks.map((m) => (
+            <ReferenceDot
+              key={`r-${m.date}`}
+              x={m.date}
+              y={byDate[m.date].close}
+              r={m.date === focusDate ? 12 : 9}
+              fill="none"
+              strokeWidth={2}
+              className={`review-mark review-mark-${m.severity}${m.date === focusDate ? ' is-focus' : ''}`}
             />
           ))}
           {points
