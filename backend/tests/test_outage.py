@@ -88,3 +88,22 @@ def test_price_feed_status(monkeypatch):
     assert health.price_feed()["stale"] is True
     monkeypatch.setattr(health.redis, "from_url", lambda *a, **k: Fake(None))
     assert health.price_feed() == {"last_tick_age_sec": None, "stale": True}
+
+
+@pytest.mark.asyncio
+async def test_stock_quotes_survive_redis_down(fake_redis):
+    """Redis가 안 돼도 시세 조회가 500으로 터지지 않는다 (가상 시세 없이 빈 결과)"""
+    from redis.exceptions import ConnectionError as RedisDown
+
+    from app.stocks.service import StockService
+
+    class Down:
+        def __getattr__(self, name):
+            async def fail(*a, **k):
+                raise RedisDown("redis down")
+
+            return fail
+
+    service = StockService(Down())
+    service._master = {"005930": {"code": "005930", "name": "삼성전자"}}
+    assert await service.quotes(["005930"]) == {}
