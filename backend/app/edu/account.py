@@ -268,6 +268,10 @@ def cancel_order(s: Session, user_id: int, order_id: int) -> None:
 def cancel_all(s: Session, user_id: int) -> int:
     """미체결 주문 전부 취소 (긴급 정지). 취소한 건수"""
     n = s.execute(delete(EduOpenOrder).where(EduOpenOrder.user_id == user_id)).rowcount
+    if n:  # 일괄 삭제는 ORM 이벤트가 없어서 감사 로그를 직접 남긴다
+        from app.audit.log import add as audit
+
+        audit(s, user_id, "paper", "paper.cancel_all", origin="system", detail={"count": n})
     s.commit()
     return n or 0
 
