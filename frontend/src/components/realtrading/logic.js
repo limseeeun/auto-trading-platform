@@ -88,6 +88,30 @@ export function riskSettingsProblem(form) {
   return null
 }
 
+// 설정 응답 → 입력칸 값 (위험 제한 2칸이 없는 예전 서버면 기본값)
+export const settingsToForm = (s) => ({
+  env: s.env,
+  max_order_amount: s.max_order_amount,
+  daily_loss_limit: s.daily_loss_limit,
+  max_position_pct: s.max_position_pct ?? RISK_DEFAULTS.max_position_pct,
+  max_daily_orders: s.max_daily_orders ?? RISK_DEFAULTS.max_daily_orders,
+})
+
+const FORM_NUMBERS = ['max_order_amount', 'daily_loss_limit', 'max_position_pct', 'max_daily_orders']
+
+// 입력칸 값이 저장된 설정과 다른지
+export function settingsDirty(form, settings) {
+  if (!form || !settings) return false
+  const base = settingsToForm(settings)
+  return form.env !== base.env || FORM_NUMBERS.some((k) => Number(form[k]) !== base[k])
+}
+
+// 입력칸 값 → PUT /trading/kiwoom/settings 본문 (숫자로)
+export const toSettingsBody = (form) => ({
+  env: form.env,
+  ...Object.fromEntries(FORM_NUMBERS.map((k) => [k, Number(form[k])])),
+})
+
 // 오늘 주문 수 진행 표시: { count, max, ratio(0~1), warn(80% 이상) } 또는 null
 export function dailyOrderProgress(settings) {
   const max = Number(settings?.max_daily_orders)

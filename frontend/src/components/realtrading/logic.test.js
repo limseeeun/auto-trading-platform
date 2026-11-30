@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
   RISK_DEFAULTS, blockReason, canCancel, canModify, checkOrder, dailyOrderProgress, errText, isOpen, keyStatus, lossRatio,
-  modifiedToMap, openOrderCancelable, openOrderModifiable, orderAmount, orderStatusView, riskSettingsProblem, statusInfo, toOrderBody, unknownOrderWarning,
+  modifiedToMap, openOrderCancelable, openOrderModifiable, orderAmount, orderStatusView, riskSettingsProblem, settingsDirty, settingsToForm,
+  statusInfo, toOrderBody, toSettingsBody, unknownOrderWarning,
 } from './logic.js'
 
 const on = { enabled: true, max_order_amount: 1_000_000 }
@@ -188,5 +189,24 @@ describe('오늘 주문 수 진행', () => {
     expect(dailyOrderProgress({ today_order_count: 3 })).toBeNull()
     expect(dailyOrderProgress(null)).toBeNull()
     expect(dailyOrderProgress({ today_order_count: 0, max_daily_orders: 20 }).count).toBe(0)
+  })
+})
+
+describe('설정 입력칸 변환', () => {
+  const saved = { env: 'mock', max_order_amount: 1_000_000, daily_loss_limit: 100_000, max_position_pct: 30, max_daily_orders: 20, enabled: true }
+  it('예전 서버 응답이면 위험 제한 2칸은 기본값', () => {
+    expect(settingsToForm({ env: 'real', max_order_amount: 1, daily_loss_limit: 2 })).toEqual({
+      env: 'real', max_order_amount: 1, daily_loss_limit: 2, ...RISK_DEFAULTS,
+    })
+  })
+  it('문자열 입력도 숫자로 비교해 바뀐 게 없으면 dirty 아님', () => {
+    expect(settingsDirty({ ...settingsToForm(saved), max_order_amount: '1000000' }, saved)).toBe(false)
+    expect(settingsDirty({ ...settingsToForm(saved), env: 'real' }, saved)).toBe(true)
+    expect(settingsDirty({ ...settingsToForm(saved), max_daily_orders: '21' }, saved)).toBe(true)
+    expect(settingsDirty(null, saved)).toBe(false)
+  })
+  it('저장 본문은 숫자로 바꾸고 다른 필드는 넣지 않는다', () => {
+    const body = toSettingsBody({ env: 'mock', max_order_amount: '50000', daily_loss_limit: '10000', max_position_pct: '10', max_daily_orders: '5', extra: 1 })
+    expect(body).toEqual({ env: 'mock', max_order_amount: 50000, daily_loss_limit: 10000, max_position_pct: 10, max_daily_orders: 5 })
   })
 })
