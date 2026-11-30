@@ -60,6 +60,8 @@ _ADDED_COLUMNS = {
     },
     "orders": {"user_id": "INTEGER"},
     "edu_trades": {"strategy_id": "INTEGER"},
+    "kiwoom_settings": {"max_position_pct": "INTEGER DEFAULT 30", "max_daily_orders": "INTEGER DEFAULT 20"},
+    "kiwoom_orders": {"modified_from": "INTEGER"},
 }
 
 

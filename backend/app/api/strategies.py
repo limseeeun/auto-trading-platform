@@ -12,6 +12,7 @@ from app.strategy.engine import ALERTS_KEY
 from app.strategy.indicators import snapshot
 from app.strategy.models import Order, Strategy
 from app.strategy.schemas import OrderOut, StrategyIn, StrategyOut
+from app.trading import kill_switch
 
 router = APIRouter(tags=["auto-trading"])
 SessionDep = Annotated[Session, Depends(get_session)]
@@ -19,7 +20,7 @@ SessionDep = Annotated[Session, Depends(get_session)]
 
 def visible_to(alert: dict, user: dict | None) -> bool:
     """주문·가격 알림은 해당 사용자만, 이상거래는 모두에게."""
-    if alert.get("type") not in {"order", "price_alert"}:
+    if alert.get("type") not in {"order", "price_alert", "kill_switch"}:
         return True
     return user is not None and alert.get("user_id") == user["id"]
 
@@ -27,6 +28,8 @@ def visible_to(alert: dict, user: dict | None) -> bool:
 # ---------- 전략 CRUD ----------
 @router.post("/strategies", response_model=StrategyOut, status_code=201)
 def create_strategy(body: StrategyIn, s: SessionDep, user: CurrentUser):
+    if body.enabled:
+        kill_switch.ensure_inactive(s, user["id"])
     st = Strategy(**body.model_dump(mode="json"), user_id=user["id"])
     s.add(st)
     s.commit()
@@ -54,6 +57,8 @@ def get_strategy(strategy_id: int, s: SessionDep, user: CurrentUser):
 @router.put("/strategies/{strategy_id}", response_model=StrategyOut)
 def update_strategy(strategy_id: int, body: StrategyIn, s: SessionDep, user: CurrentUser):
     st = _get_or_404(s, strategy_id, user)
+    if body.enabled and not st.enabled:
+        kill_switch.ensure_inactive(s, user["id"])
     for k, v in body.model_dump(mode="json").items():
         setattr(st, k, v)
     s.commit()

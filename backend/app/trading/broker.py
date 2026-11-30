@@ -1,27 +1,30 @@
 """KiwoomBroker: 사용자 키로 키움에 주문
 
 place_order 순서
-  장 운영 시간 → 설정 확인 → 1회 주문 한도 → 사용자 키 조회 → 일일 손실 한도(잔고 조회) → 키움 주문 → 기록
+  장 운영 시간 → 긴급 정지(자동매매만) → 설정 확인 → 1회 주문 한도 → 오늘 주문 수 → 사용자 키 조회
+  → 잔고 조회 → 일일 손실 한도 → 종목 비중(매수만) → 키움 주문 → 기록
   어느 단계에서 막혀도 주문 기록(BLOCKED/REJECTED)과 사유를 남긴다.
   키움 return_code 0은 '접수'이므로 상태는 SUBMITTED. 체결은 sync_orders로 갱신한다.
 """
 
 import asyncio
 import logging
+from datetime import datetime, time, timezone
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app import db
 from app.core.config import settings
 from app.kiwoom import parse, platform
-from app.kiwoom.client import KiwoomCredentials, KiwoomError, KiwoomTradeApi
+from app.kiwoom.client import KST, KiwoomCredentials, KiwoomError, KiwoomTradeApi
 from app.market import session as market_session
-from app.trading import credentials, risk
+from app.trading import credentials, kill_switch, risk
 from app.trading.models import KiwoomOrder, KiwoomSetting
 
 log = logging.getLogger("uvicorn.error")
 
 OPEN_STATUSES = ("SUBMITTED", "PARTIAL")
+NOT_COUNTED = ("BLOCKED", "REJECTED")  # 오늘 주문 수에 세지 않는 상태
 _apis: dict[str, KiwoomTradeApi] = {}
 transport = None  # 테스트에서 가짜 키움 서버(httpx.MockTransport)로 바꾼다
 
@@ -47,6 +50,8 @@ def to_dict(o: KiwoomOrder) -> dict:
         "env": o.env, "symbol": o.symbol, "side": o.side, "quantity": o.quantity, "order_type": o.order_type,
         "price": o.price, "ord_no": o.ord_no, "status": o.status, "filled_qty": o.filled_qty,
         "filled_price": o.filled_price, "message": o.message, "reason": o.reason,
+        "block_code": (o.reason or {}).get("blocked") if o.status == "BLOCKED" else None,
+        "modified_from": o.modified_from,
         "created_at": o.created_at.isoformat() if o.created_at else None,
     }
 
@@ -55,6 +60,16 @@ def to_dict(o: KiwoomOrder) -> dict:
 def load_setting(user_id: int) -> KiwoomSetting | None:
     with db.new_session() as s:
         return s.get(KiwoomSetting, user_id)
+
+
+def today_order_count(user_id: int) -> int:
+    """오늘(KST) 키움에 보낸 주문 수. 막히거나 거부된 주문, 정정으로 생긴 주문은 세지 않는다"""
+    start = datetime.combine(datetime.now(KST).date(), time.min, tzinfo=KST).astimezone(timezone.utc)
+    with db.new_session() as s:
+        return s.scalar(select(func.count(KiwoomOrder.id)).where(
+            KiwoomOrder.user_id == user_id, KiwoomOrder.created_at >= start,
+            KiwoomOrder.status.not_in(NOT_COUNTED), KiwoomOrder.modified_from.is_(None),
+        )) or 0
 
 
 def disable(user_id: int, reason: str) -> None:
@@ -90,12 +105,18 @@ async def place_order(
         st = market_session.status()
         if not st["accepting_orders"]:  # 자동매매 주문도 장이 닫혀 있으면 보내지 않는다 (예약하지 않음)
             raise risk.RiskBlocked("market_closed", market_session.closed_message(st))
+        if strategy_id is not None and await asyncio.to_thread(kill_switch.is_active, user_id):
+            raise risk.RiskBlocked("kill_switch", "긴급 정지 중이라 자동매매 주문을 보내지 않았습니다")
         risk.check_order(setting, quantity * order.price)
+        risk.check_daily_orders(setting, await asyncio.to_thread(today_order_count, user_id))
         creds = await asyncio.to_thread(credentials.get_credentials, user_id, env)
         if creds is None:
             raise risk.RiskBlocked("no_credentials", "등록된 키움 키가 없습니다")
         api = trade_api(creds, r)
-        order.reason["daily"] = await risk.check_daily_loss(r, api, setting, user_id)
+        bal = await api.balance()
+        order.reason["daily"] = await risk.check_daily_loss(r, api, setting, user_id, bal)
+        if side == "buy":
+            risk.check_position(setting, bal, symbol, quantity * order.price)
         res = await api.order(side, symbol, quantity, limit_price)
         order.ord_no = str(res.get("ord_no") or "") or None
         order.status = "SUBMITTED"
@@ -112,6 +133,43 @@ async def place_order(
     saved = await asyncio.to_thread(_save, order)
     log.info("키움 주문 %s: 사용자 %s %s %s %d주 (%s)",
              saved["status"], user_id, symbol, side, quantity, saved["message"])
+    return saved
+
+
+def _mark_modified(old_id: int, new: KiwoomOrder) -> dict:
+    """원래 주문을 MODIFIED로 바꾸고 새 주문을 저장 (한 트랜잭션)"""
+    with db.new_session() as s:
+        old = s.get(KiwoomOrder, old_id)
+        s.add(new)
+        s.flush()  # new.id를 얻으려고
+        old.status = "MODIFIED"
+        old.message = f"→ #{new.id}로 정정"
+        s.commit()
+        s.refresh(new)
+        return to_dict(new)
+
+
+async def modify_order(r, order: KiwoomOrder, price: int, quantity: int) -> dict:
+    """미체결 지정가 주문 정정. 키움은 정정하면 새 주문번호를 만들므로 새 주문 행을 만들고 원래 주문은 MODIFIED
+
+    검사(장 운영 시간, 가격 제한, 수량)는 API에서 한다. 위험 제한은 1회 주문 한도만 다시 본다.
+    키움이 거부하면 KiwoomError를 그대로 올린다 (원래 주문은 바뀌지 않음).
+    """
+    setting = await asyncio.to_thread(load_setting, order.user_id)
+    risk.check_order(setting, quantity * price)
+    creds = await asyncio.to_thread(credentials.get_credentials, order.user_id, order.env)
+    if creds is None:
+        raise risk.RiskBlocked("no_credentials", "등록된 키움 키가 없습니다")
+    res = await trade_api(creds, r).modify(order.ord_no, order.symbol, quantity, price)
+    new = KiwoomOrder(
+        user_id=order.user_id, strategy_id=order.strategy_id, strategy_name=order.strategy_name, env=order.env,
+        symbol=order.symbol, side=order.side, quantity=quantity, order_type="limit", price=float(price),
+        ord_no=str(res.get("ord_no") or "") or None, status="SUBMITTED",
+        message=str(res.get("return_msg") or "정정 접수")[:300], reason={**(order.reason or {}), "modified": True},
+        modified_from=order.id,
+    )
+    saved = await asyncio.to_thread(_mark_modified, order.id, new)
+    log.info("키움 정정 #%s → #%s: %s %d주 @ %s", order.id, saved["id"], order.symbol, quantity, price)
     return saved
 
 

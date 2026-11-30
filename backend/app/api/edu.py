@@ -304,6 +304,11 @@ async def _place(body: EduOrderIn, request: Request, svc: StockService, s, user:
             trade = account.place_order(s, user["id"], body.symbol, body.side, body.quantity, price)
     except account.OrderRejected as e:
         raise _rejected(e) from e
+    return await _order_result(request, svc, s, user, quote, trade, open_order, before)
+
+
+async def _order_result(request: Request, svc: StockService, s, user: dict, quote, trade, open_order, before) -> dict:
+    """주문·정정 응답 (같은 형식)"""
     snap = account.snapshot(
         s, user["id"], await _prices(request, request.app.state.public_stocks, svc, s, user["id"])
     )
@@ -319,6 +324,44 @@ async def _place(body: EduOrderIn, request: Request, svc: StockService, s, user:
         "account": snap,
         "badges": new_badges,
     }
+
+
+class EduModifyIn(BaseModel):
+    price: float | None = Field(default=None, gt=0)
+    quantity: int | None = Field(default=None, ge=1, le=1_000_000)
+
+
+@router.patch("/account/orders/{order_id}")
+async def modify(
+    order_id: int, body: EduModifyIn, request: Request, svc: StocksDep, s: SessionDep, user: CurrentUser,
+    idempotency_key: IdempotencyKey = None,
+):
+    """미체결 지정가 주문 정정 (가격, 수량 줄이기). 정정한 가격으로 바로 체결되면 즉시 체결. 응답은 주문과 같은 형식"""
+    if body.price is None and body.quantity is None:
+        raise HTTPException(422, "바꿀 가격이나 수량을 입력해 주세요")
+    return await idempotency.run(
+        request.app.state.redis, user["id"], "edu_modify", idempotency_key, {"id": order_id, **body.model_dump()},
+        lambda: _modify(order_id, body, request, svc, s, user),
+    )
+
+
+async def _modify(order_id: int, body: EduModifyIn, request: Request, svc: StockService, s, user: dict) -> dict:
+    try:
+        symbol = account.get_open_order(s, user["id"], order_id).symbol
+    except account.OrderRejected as e:
+        raise _rejected(e, 409) from e
+    s.rollback()  # 시세를 기다리는 동안 DB 연결을 붙잡지 않도록
+    quote = await _quote(request.app.state, svc, symbol)
+    tick = await _tick(request.app.state, symbol)
+    limits = price_limits.price_limits(await _base_price(request.app.state, symbol, quote), tick)
+    before = set(progress.badges(s, user["id"]))
+    try:
+        trade, open_order = account.modify_order(
+            s, user["id"], order_id, body.price, body.quantity, quote["price"] if quote else 0, tick, limits
+        )
+    except account.OrderRejected as e:
+        raise _rejected(e, 409 if e.code == "ORDER_NOT_MODIFIABLE" else 422) from e
+    return await _order_result(request, svc, s, user, quote, trade, open_order, before)
 
 
 @router.delete("/account/orders/{order_id}")

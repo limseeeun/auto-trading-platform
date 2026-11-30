@@ -93,6 +93,15 @@ class FakeKiwoom:
             self.next_ord += 1
             self.orders[no] = {"body": body, "fills": []}
             return httpx.Response(200, json={**ok, "ord_no": no, "dmst_stex_tp": "KRX"})
+        if api_id == "kt10002":
+            if body["orig_ord_no"] not in self.orders:
+                return httpx.Response(200, json={"return_code": 4033, "return_msg": "원주문이 없습니다"})
+            no = f"{self.next_ord:07d}"
+            self.next_ord += 1
+            orig = self.orders[body["orig_ord_no"]]["body"]
+            self.orders[no] = {"body": {**orig, "ord_qty": body["mdfy_qty"], "ord_uv": body["mdfy_uv"]}, "fills": []}
+            return httpx.Response(200, json={**ok, "ord_no": no, "base_orig_ord_no": body["orig_ord_no"],
+                                             "mdfy_qty": body["mdfy_qty"]})
         if api_id == "kt10003":
             return httpx.Response(200, json={**ok, "ord_no": f"{self.next_ord:07d}",
                                              "base_orig_ord_no": body["orig_ord_no"]})

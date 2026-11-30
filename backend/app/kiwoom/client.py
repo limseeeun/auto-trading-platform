@@ -27,7 +27,7 @@ WS_HOSTS = {"real": "wss://api.kiwoom.com:10000", "mock": "wss://mockapi.kiwoom.
 WS_PATH = "/api/dostk/websocket"
 
 PATH_ACNT = "/api/dostk/acnt"  # kt00018 계좌평가잔고, kt00001 예수금, kt00009 주문체결현황
-PATH_ORDR = "/api/dostk/ordr"  # kt10000 매수, kt10001 매도, kt10003 취소
+PATH_ORDR = "/api/dostk/ordr"  # kt10000 매수, kt10001 매도, kt10002 정정, kt10003 취소
 
 
 def env_of(base_url: str) -> str:
@@ -237,6 +237,17 @@ class KiwoomTradeApi:
             "cond_uv": "",
         }
         data, _ = await self.client.call("kt10000" if side == "buy" else "kt10001", PATH_ORDR, body)
+        return data
+
+    async def modify(self, orig_ord_no: str, stk_cd: str, quantity: int, price: int, exchange: str = "KRX") -> dict:
+        """kt10002 정정 (지정가 주문의 가격·수량). 응답 ord_no는 새 주문번호다"""
+        if quantity < 1:
+            raise ValueError("수량은 1 이상")
+        body = {
+            "dmst_stex_tp": exchange, "orig_ord_no": orig_ord_no, "stk_cd": stk_cd,
+            "mdfy_qty": str(quantity), "mdfy_uv": str(int(price)), "mdfy_cond_uv": "",
+        }
+        data, _ = await self.client.call("kt10002", PATH_ORDR, body)
         return data
 
     async def cancel(self, orig_ord_no: str, stk_cd: str, quantity: int = 0, exchange: str = "KRX") -> dict:

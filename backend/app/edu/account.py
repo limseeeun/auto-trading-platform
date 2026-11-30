@@ -157,6 +157,43 @@ def _reserve_note(s: Session, user_id: int) -> str:
     return " (미체결 매수 주문에 묶인 현금은 제외)" if reserved_cash(s, user_id) else ""
 
 
+def _limit_price(limit: float, tick: int | None, limits: tuple[int, int] | None) -> int:
+    """지정가 검사 (호가 단위, 상한가·하한가) → 원 단위 정수"""
+    if not orderbook.is_valid_price(limit, tick):
+        unit = tick or (orderbook.tick_size(limit) if limit > 0 else 1)
+        raise OrderRejected(f"주문 가격은 호가 단위({unit:,}원)에 맞춰야 해요")
+    limit = int(limit)  # 호가 단위 검사를 통과했으니 정수
+    if bad := price_limits.violation(limit, limits):
+        code, message, data = bad
+        raise OrderRejected(message, code, **data)
+    return limit
+
+
+def _marketable(side: str, limit: int, market_price: float) -> bool:
+    """더 좋은 가격에 바로 살·팔 수 있으면 지금 가격으로 체결 (실제 거래소와 같은 방식)"""
+    return market_price > 0 and (limit >= market_price if side == "buy" else limit <= market_price)
+
+
+def _check_free(
+    s: Session, user_id: int, symbol: str, side: str, quantity: int, limit: int, exclude: EduOpenOrder | None = None
+) -> None:
+    """미체결로 걸 수 있는지 (주문 가능 현금·수량). exclude: 정정 중인 주문 (그 주문이 묶은 몫은 풀어서 계산)"""
+    get_or_create(s, user_id)
+    if side == "buy":
+        mine = buy_cost(exclude.price, exclude.quantity) if exclude else 0
+        free = s.get(EduAccount, user_id).cash - reserved_cash(s, user_id) + mine
+        if buy_cost(limit, quantity) > free:
+            can = max(int(free // (limit * (1 + FEE_PCT / 100))), 0)
+            note = _reserve_note(s, user_id)
+            raise OrderRejected(f"현금이 부족해요. 이 가격이면 최대 {can}주까지 주문할 수 있어요{note}")
+    else:
+        pos = s.scalar(select(EduPosition).where(EduPosition.user_id == user_id, EduPosition.symbol == symbol))
+        mine = exclude.quantity if exclude else 0
+        free = (pos.quantity if pos else 0) - reserved_qty(s, user_id, symbol) + mine
+        if quantity > free:
+            raise OrderRejected(f"보유 수량이 부족해요. 지금 {max(free, 0)}주 팔 수 있어요")
+
+
 def place_limit_order(
     s: Session, user_id: int, symbol: str, side: str, quantity: int, limit: float, market_price: float,
     tick: int | None = None, limits: tuple[int, int] | None = None,
@@ -169,30 +206,53 @@ def place_limit_order(
         raise OrderRejected("수량은 1주 이상이어야 해요")
     if side not in ("buy", "sell"):
         raise OrderRejected("side는 buy 또는 sell")
-    if not orderbook.is_valid_price(limit, tick):
-        unit = tick or (orderbook.tick_size(limit) if limit > 0 else 1)
-        raise OrderRejected(f"주문 가격은 호가 단위({unit:,}원)에 맞춰야 해요")
-    limit = int(limit)  # 호가 단위 검사를 통과했으니 정수
-    if bad := price_limits.violation(limit, limits):
-        code, message, data = bad
-        raise OrderRejected(message, code, **data)
-    if market_price > 0 and (limit >= market_price if side == "buy" else limit <= market_price):
-        # 더 좋은 가격에 바로 살·팔 수 있으면 지금 가격으로 체결 (실제 거래소와 같은 방식)
+    limit = _limit_price(limit, tick, limits)
+    if _marketable(side, limit, market_price):
         return place_order(s, user_id, symbol, side, quantity, market_price), None
-    get_or_create(s, user_id)
-    if side == "buy":
-        free = s.get(EduAccount, user_id).cash - reserved_cash(s, user_id)
-        if buy_cost(limit, quantity) > free:
-            can = max(int(free // (limit * (1 + FEE_PCT / 100))), 0)
-            note = _reserve_note(s, user_id)
-            raise OrderRejected(f"현금이 부족해요. 이 가격이면 최대 {can}주까지 주문할 수 있어요{note}")
-    else:
-        pos = s.scalar(select(EduPosition).where(EduPosition.user_id == user_id, EduPosition.symbol == symbol))
-        free = (pos.quantity if pos else 0) - reserved_qty(s, user_id, symbol)
-        if quantity > free:
-            raise OrderRejected(f"보유 수량이 부족해요. 지금 {max(free, 0)}주 팔 수 있어요")
+    _check_free(s, user_id, symbol, side, quantity, limit)
     o = EduOpenOrder(user_id=user_id, symbol=symbol, side=side, quantity=quantity, price=limit)
     s.add(o)
+    s.commit()
+    return None, o
+
+
+def get_open_order(s: Session, user_id: int, order_id: int) -> EduOpenOrder:
+    """내 미체결 주문. 체결되면 지워지므로 '없음'과 '그 사이 체결됨'을 구분할 수 없다"""
+    o = s.get(EduOpenOrder, order_id)
+    if not o or o.user_id != user_id:
+        raise OrderRejected("없거나 이미 체결·취소된 주문이에요. 주문 목록을 새로 고쳐 주세요", "ORDER_NOT_MODIFIABLE")
+    return o
+
+
+def modify_order(
+    s: Session, user_id: int, order_id: int, price: float | None, quantity: int | None, market_price: float,
+    tick: int | None = None, limits: tuple[int, int] | None = None,
+) -> tuple[EduTrade | None, EduOpenOrder | None]:
+    """미체결 지정가 주문 정정 (가격 변경, 수량은 줄이기만). 주문 ID는 그대로 둔다
+
+    검사는 새 지정가 주문과 같고, 정정한 가격으로 바로 체결할 수 있으면 즉시 체결한다 → (trade, None)
+    """
+    o = get_open_order(s, user_id, order_id)
+    new_qty = o.quantity if quantity is None else quantity
+    if new_qty <= 0:
+        raise OrderRejected("수량은 1주 이상이어야 해요")
+    if new_qty > o.quantity:
+        raise OrderRejected(
+            f"정정할 때는 수량을 늘릴 수 없어요 (지금 {o.quantity}주). 더 사거나 팔려면 새로 주문하세요",
+            "MODIFY_QTY_INCREASE", max_quantity=o.quantity,
+        )
+    new_price = _limit_price(o.price if price is None else price, tick, limits)
+    if _marketable(o.side, new_price, market_price):
+        uid, symbol, side = o.user_id, o.symbol, o.side
+        s.delete(o)  # 묶어 둔 현금·수량을 풀고 체결
+        s.flush()
+        try:
+            return place_order(s, uid, symbol, side, new_qty, market_price), None
+        except OrderRejected:
+            s.rollback()  # 체결하지 못하면 원래 주문을 그대로 둔다
+            raise
+    _check_free(s, user_id, o.symbol, o.side, new_qty, new_price, exclude=o)
+    o.price, o.quantity = new_price, new_qty
     s.commit()
     return None, o
 
@@ -203,6 +263,13 @@ def cancel_order(s: Session, user_id: int, order_id: int) -> None:
         raise OrderRejected("없거나 이미 체결된 주문이에요")
     s.delete(o)
     s.commit()
+
+
+def cancel_all(s: Session, user_id: int) -> int:
+    """미체결 주문 전부 취소 (긴급 정지). 취소한 건수"""
+    n = s.execute(delete(EduOpenOrder).where(EduOpenOrder.user_id == user_id)).rowcount
+    s.commit()
+    return n or 0
 
 
 def touches(order: EduOpenOrder, quote: dict) -> bool:
