@@ -30,6 +30,7 @@ from app.timemachine.review import ReviewConfig, review
 router = APIRouter(tags=["time-machine"])
 SessionDep = Annotated[Session, Depends(get_session)]
 TTL = 24 * 3600
+OVERSEAS_HISTORY_DAYS = 365 * 3  # 해외주식 타임머신에 제공하는 과거 기간
 overseas_master = OverseasMaster()
 
 
@@ -82,6 +83,12 @@ async def _events(symbol: str, start: date | None = None, end: date | None = Non
     return merge_events(load_events(symbol, start, end), await load_external_events(symbol, start, end))
 
 
+async def _overseas_bars(request: Request, symbol: str, exchange: str) -> list[dict]:
+    """해외주식 타임머신용 실제 일봉. 한국투자 API를 여러 번 이어 조회해 최근 3년치를 받는다."""
+    since = date.today() - timedelta(days=OVERSEAS_HISTORY_DAYS)
+    return await request.app.state.kis_minutes.overseas_daily(symbol, exchange, since=since)
+
+
 async def _overseas_events(symbol: str, name: str, start: date | None = None, end: date | None = None) -> list[dict]:
     return await load_overseas_events(symbol, name, start, end)
 
@@ -92,6 +99,25 @@ async def history_events(symbol: str, start: date | None = None, end: date | Non
     if start and end and start > end:
         raise HTTPException(422, "시작일은 종료일보다 늦을 수 없습니다")
     return await _events(symbol, start, end)
+
+
+@router.get("/overseas/history/{symbol}")
+async def overseas_history(symbol: str, request: Request, start: date | None = None, end: date | None = None):
+    """해외주식 타임머신에서 고를 수 있는 과거 일봉 (오래된 날짜부터)"""
+    if start and end and start > end:
+        raise HTTPException(422, "시작일은 종료일보다 늦을 수 없습니다")
+    meta = await overseas_master.get(symbol)
+    if meta is None:
+        raise HTTPException(404, "해외 종목을 찾을 수 없습니다")
+    try:
+        bars = await _overseas_bars(request, symbol, meta["exchange"])
+    except Exception as exc:
+        raise HTTPException(502, "해외 과거 시세를 불러오지 못했습니다") from exc
+    if start:
+        bars = [b for b in bars if b["date"] >= start.isoformat()]
+    if end:
+        bars = [b for b in bars if b["date"] <= end.isoformat()]
+    return bars
 
 
 @router.get("/overseas/history/{symbol}/events")
@@ -151,7 +177,7 @@ async def backtest(body: BacktestIn, request: Request, s: SessionDep):
         if meta is None:
             raise HTTPException(404, "해외 종목을 찾을 수 없습니다")
         try:
-            bars = await request.app.state.kis_minutes.overseas_daily(body.symbol, meta["exchange"])
+            bars = await _overseas_bars(request, body.symbol, meta["exchange"])
         except Exception as exc:
             raise HTTPException(502, "해외 과거 시세를 불러오지 못했습니다") from exc
         name = meta["name"]
@@ -273,7 +299,7 @@ async def create_session(body: SessionIn, request: Request, s: SessionDep, user:
         if meta is None:
             raise HTTPException(404, "해외 종목을 찾을 수 없습니다")
         try:
-            bars = await request.app.state.kis_minutes.overseas_daily(body.symbol, meta["exchange"])
+            bars = await _overseas_bars(request, body.symbol, meta["exchange"])
         except Exception as exc:
             raise HTTPException(502, "해외 과거 시세를 불러오지 못했습니다") from exc
         if not bars:
