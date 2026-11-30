@@ -122,6 +122,12 @@ export const api = {
     if (end) query.set('end', end)
     return request(`/history/${symbol}/events${query.size ? `?${query}` : ''}`)
   },
+  overseasHistoryEvents: (symbol, start, end) => {
+    const query = new URLSearchParams()
+    if (start) query.set('start', start)
+    if (end) query.set('end', end)
+    return request(`/overseas/history/${encodeURIComponent(symbol)}/events${query.size ? `?${query}` : ''}`)
+  },
   disclosurePreview: (rceptNo) => request(`/history/events/${rceptNo}/preview`),
   // 타임머신
   historySymbols: () => request('/history/symbols'),

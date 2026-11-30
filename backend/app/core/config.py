@@ -53,6 +53,8 @@ class Settings(BaseSettings):
     opendart_api_key: str = ""
     naver_news_client_id: str = ""
     naver_news_client_secret: str = ""
+    # SEC는 API 키 대신 요청 주체를 식별할 User-Agent(프로젝트명 + 연락처)를 요구한다.
+    sec_user_agent: str = ""
 
 
 settings = Settings()
