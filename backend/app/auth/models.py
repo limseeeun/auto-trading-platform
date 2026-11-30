@@ -21,10 +21,10 @@ class LoginAttempt(Base):
     __tablename__ = "login_attempts"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    username: Mapped[str] = mapped_column(String(30), index=True)  # 없는 아이디로 시도한 것도 남긴다
+    username: Mapped[str] = mapped_column(String(30), index=True)  # 없는 아이디·막힌 시도는 "(unknown)"
     user_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     ip: Mapped[str] = mapped_column(String(45))
     success: Mapped[bool] = mapped_column(Boolean)
-    reason: Mapped[str] = mapped_column(String(20))  # ok | bad_password | locked | rate_limited
+    reason: Mapped[str] = mapped_column(String(20))  # ok | bad_password | unknown_user | locked | rate_limited
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True,
                                                  default=lambda: datetime.now(timezone.utc))

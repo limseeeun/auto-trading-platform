@@ -94,6 +94,18 @@ def test_attempts_recorded_without_password(client):
     assert all("wrong-pass" not in str(vars(a)) and PW not in str(vars(a)) for a in rows)
 
 
+def test_unknown_username_is_not_stored(client):
+    """아이디 칸에 비밀번호를 잘못 넣어도 기록에 남지 않는다"""
+    login(client, "wrong-pass", "MySecretPw99")
+    for _ in range(5):
+        login(client, "wrong-pass")  # alice 잠금 → 잠긴 뒤 시도도 아이디 없이 기록
+    login(client)
+    rows = attempts()
+    assert (rows[0].username, rows[0].reason) == (lockout.UNKNOWN_USER, "unknown_user")
+    assert rows[-1].username == lockout.UNKNOWN_USER and rows[-1].reason == "locked"
+    assert all("MySecretPw99" not in str(vars(a)) for a in rows)
+
+
 def test_purge_after_retention(client):
     login(client, "wrong-pass")
     with db.new_session() as s:

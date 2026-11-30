@@ -6,9 +6,11 @@
 - 없는 아이디도 똑같이 세고 잠근다 → 잠금 여부로 아이디가 있는지 알 수 없다
 - 카운터·잠금은 Redis(시간이 지나면 저절로 사라짐). Redis 장애 시에는 로그인을 막지 않고 경고만 남긴다
 - 시도 기록(LoginAttempt)은 DB에 남기고 RETENTION_DAYS가 지나면 지운다 (개인정보 처리방침: 3개월)
+  없는 아이디나 막힌 시도는 입력한 아이디 대신 UNKNOWN_USER로 남긴다 (아이디 칸에 비밀번호를 넣는 실수 대비)
 """
 
 import asyncio
+import hashlib
 import logging
 from datetime import datetime, timedelta, timezone
 
@@ -27,14 +29,20 @@ FAIL_WINDOW = 15 * 60
 IP_MAX_ATTEMPTS = 20
 IP_WINDOW = 60
 RETENTION_DAYS = 90
+UNKNOWN_USER = "(unknown)"
+
+
+def _uid(username: str) -> str:
+    # Redis 키에 입력값을 그대로 두지 않는다 (아이디 칸에 비밀번호를 넣는 실수 대비)
+    return hashlib.sha256(username.encode()).hexdigest()[:24]
 
 
 def _fail_key(username: str) -> str:
-    return f"auth:fail:{username}"
+    return f"auth:fail:{_uid(username)}"
 
 
 def _lock_key(username: str) -> str:
-    return f"auth:lock:{username}"
+    return f"auth:lock:{_uid(username)}"
 
 
 def _ip_key(ip: str) -> str:
@@ -73,7 +81,7 @@ async def failed(r, username: str) -> int | None:
         if n >= MAX_FAILURES:
             await r.set(_lock_key(username), 1, ex=LOCK_SECONDS)
             await r.delete(_fail_key(username))
-            log.info("로그인 잠금: username=%s (%d회 연속 실패)", username, n)
+            log.info("로그인 잠금: %s (%d회 연속 실패)", _uid(username), n)
             return LOCK_SECONDS
     except RedisError as e:
         log.warning("로그인 실패 기록 실패 (Redis): %s", type(e).__name__)

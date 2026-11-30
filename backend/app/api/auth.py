@@ -49,11 +49,12 @@ def _client_ip(request: Request) -> str:
     return request.client.host if request.client else "unknown"
 
 
-def _verify(s, username: str, password: str) -> User | None:
+def _verify(s, username: str, password: str) -> tuple[User | None, bool]:
+    """(비밀번호가 맞으면 사용자, 아이디가 있는지)"""
     user = s.scalar(select(User).where(User.username == username))
     if user and verify_password(password, user.password_hash):
-        return user
-    return None
+        return user, True
+    return None, user is not None
 
 
 @router.post("/login")
@@ -64,11 +65,13 @@ async def login(body: LoginIn, request: Request, s: SessionDep):
         await lockout.check(r, username, ip)
     except ApiError as e:
         reason = "locked" if e.code == "LOGIN_LOCKED" else "rate_limited"
-        await asyncio.to_thread(lockout.record, s, username, None, ip, False, reason)
+        await asyncio.to_thread(lockout.record, s, lockout.UNKNOWN_USER, None, ip, False, reason)
         raise
-    user = await asyncio.to_thread(_verify, s, username, body.password)  # PBKDF2는 오래 걸려서 스레드에서
+    user, exists = await asyncio.to_thread(_verify, s, username, body.password)  # PBKDF2는 오래 걸려서 스레드에서
     if user is None:
-        await asyncio.to_thread(lockout.record, s, username, None, ip, False, "bad_password")
+        # 없는 아이디는 입력값을 남기지 않는다 (아이디 칸에 비밀번호를 잘못 넣는 경우가 많아서)
+        await asyncio.to_thread(lockout.record, s, username if exists else lockout.UNKNOWN_USER, None, ip, False,
+                                "bad_password" if exists else "unknown_user")
         locked = await lockout.failed(r, username)
         if locked:
             raise ApiError(429, "LOGIN_LOCKED",
