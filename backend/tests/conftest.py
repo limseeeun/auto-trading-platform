@@ -41,3 +41,16 @@ def sqlite_db():
 @pytest.fixture
 def fake_redis():
     return fakeredis.FakeAsyncRedis(decode_responses=True)
+
+
+@pytest.fixture(autouse=True)
+def market_open(monkeypatch):
+    """실거래 주문 테스트가 실행 시각에 따라 장 마감으로 막히지 않도록, 평일 정규장 시각으로 고정한다"""
+    from datetime import datetime
+
+    from app.kiwoom.client import KST
+    from app.market import session as market_session
+
+    now = {"at": datetime(2026, 12, 1, 10, 0, tzinfo=KST)}  # 화요일 10:00
+    monkeypatch.setattr(market_session, "now_kst", lambda: now["at"])
+    return now

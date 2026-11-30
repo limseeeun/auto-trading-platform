@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 
 from app.edu import orderbook
 from app.edu.models import EduAccount, EduOpenOrder, EduPosition, EduTrade, EduWatch
+from app.market import limits as price_limits
 from app.strategy.models import Order, Strategy
 
 INITIAL_CASH = 10_000_000
@@ -25,7 +26,12 @@ FEE_PCT = 0.015
 
 
 class OrderRejected(ValueError):
-    pass
+    """주문 거부. code가 있으면 화면이 구분할 수 있는 에러 (app.core.errors.ApiError로 내려 준다)"""
+
+    def __init__(self, message: str, code: str | None = None, **data):
+        super().__init__(message)
+        self.code = code
+        self.data = data
 
 
 def won(amount: float) -> int:
@@ -153,9 +159,12 @@ def _reserve_note(s: Session, user_id: int) -> str:
 
 def place_limit_order(
     s: Session, user_id: int, symbol: str, side: str, quantity: int, limit: float, market_price: float,
-    tick: int | None = None,
+    tick: int | None = None, limits: tuple[int, int] | None = None,
 ) -> tuple[EduTrade | None, EduOpenOrder | None]:
-    """지정가 주문. 지금 가격으로 바로 체결되면 (trade, None), 미체결로 걸리면 (None, open_order)"""
+    """지정가 주문. 지금 가격으로 바로 체결되면 (trade, None), 미체결로 걸리면 (None, open_order)
+
+    limits: (하한가, 상한가). 범위 밖의 지정가는 거부한다
+    """
     if quantity <= 0:
         raise OrderRejected("수량은 1주 이상이어야 해요")
     if side not in ("buy", "sell"):
@@ -164,6 +173,9 @@ def place_limit_order(
         unit = tick or (orderbook.tick_size(limit) if limit > 0 else 1)
         raise OrderRejected(f"주문 가격은 호가 단위({unit:,}원)에 맞춰야 해요")
     limit = int(limit)  # 호가 단위 검사를 통과했으니 정수
+    if bad := price_limits.violation(limit, limits):
+        code, message, data = bad
+        raise OrderRejected(message, code, **data)
     if market_price > 0 and (limit >= market_price if side == "buy" else limit <= market_price):
         # 더 좋은 가격에 바로 살·팔 수 있으면 지금 가격으로 체결 (실제 거래소와 같은 방식)
         return place_order(s, user_id, symbol, side, quantity, market_price), None

@@ -5,18 +5,21 @@ import csv
 import io
 import logging
 from datetime import date
-from typing import Literal
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, HTTPException, Query, Request, Response
+from fastapi import APIRouter, Header, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 
 from app.api.stocks import StocksDep
 from app.api.strategies import SessionDep
 from app.auth.deps import CurrentUser
+from app.core import idempotency
+from app.core.errors import ApiError
 from app.edu import account, orderbook, progress
 from app.edu.curriculum import UNITS
 from app.history.kis_minutes import KisMinuteError
 from app.history.public_data import PublicDataError, PublicStockClient
+from app.market import limits as price_limits
 from app.stocks.service import StockNotFound, StockService
 
 router = APIRouter(prefix="/edu", tags=["education"])
@@ -218,6 +221,24 @@ async def _tick(state, symbol: str) -> int | None:
     return orderbook.observed_tick([r["price"] for r in rows])
 
 
+async def _base_price(state, symbol: str, quote: dict | None) -> float | None:
+    """상한가·하한가 기준가: 분봉 재생이면 재생하는 날의 첫 분봉 시가, 아니면 현재가 − 전일 대비"""
+    if quote and quote.get("replay_index") is not None:
+        try:
+            rows = await state.kis_minutes.minutes(symbol)
+        except KisMinuteError:
+            return None
+        return (rows[0].get("open") or rows[0]["price"]) if rows else None
+    return price_limits.base_from_quote(quote)
+
+
+def _rejected(e: account.OrderRejected, status: int = 422) -> HTTPException:
+    """주문 거부 → HTTP 에러. 코드가 있는 거부는 {code, message, ...} 형식으로"""
+    if e.code:
+        return ApiError(status, e.code, str(e), **e.data)
+    return HTTPException(status, str(e))
+
+
 async def _known(svc: StockService, symbol: str) -> None:
     try:
         await svc.info(symbol)
@@ -245,9 +266,25 @@ class EduOrderIn(BaseModel):
     price: float | None = Field(default=None, gt=0)  # 지정가일 때 주문 가격
 
 
+IdempotencyKey = Annotated[str | None, Header(alias=idempotency.HEADER)]
+
+
 @router.post("/account/orders")
-async def order(body: EduOrderIn, request: Request, svc: StocksDep, s: SessionDep, user: CurrentUser):
-    """교육용 주문. 시장가는 지금 재생 가격으로 바로, 지정가는 닿을 때까지 미체결로 걸어 둔다."""
+async def order(
+    body: EduOrderIn, request: Request, svc: StocksDep, s: SessionDep, user: CurrentUser,
+    idempotency_key: IdempotencyKey = None,
+):
+    """교육용 주문. 시장가는 지금 재생 가격으로 바로, 지정가는 닿을 때까지 미체결로 걸어 둔다.
+
+    Idempotency-Key 헤더가 있으면 같은 키로 다시 들어온 주문은 처리하지 않고 처음 응답을 돌려준다.
+    """
+    return await idempotency.run(
+        request.app.state.redis, user["id"], "edu_order", idempotency_key, body.model_dump(),
+        lambda: _place(body, request, svc, s, user),
+    )
+
+
+async def _place(body: EduOrderIn, request: Request, svc: StockService, s, user: dict) -> dict:
     await _known(svc, body.symbol)
     if body.order_type == "limit" and body.price is None:
         raise HTTPException(422, "지정가 주문은 가격을 입력해 주세요")
@@ -259,13 +296,14 @@ async def order(body: EduOrderIn, request: Request, svc: StocksDep, s: SessionDe
     try:
         if body.order_type == "limit":
             tick = await _tick(request.app.state, body.symbol)
+            limits = price_limits.price_limits(await _base_price(request.app.state, body.symbol, quote), tick)
             trade, open_order = account.place_limit_order(
-                s, user["id"], body.symbol, body.side, body.quantity, body.price, price, tick
+                s, user["id"], body.symbol, body.side, body.quantity, body.price, price, tick, limits
             )
         else:
             trade = account.place_order(s, user["id"], body.symbol, body.side, body.quantity, price)
     except account.OrderRejected as e:
-        raise HTTPException(422, str(e)) from e
+        raise _rejected(e) from e
     snap = account.snapshot(
         s, user["id"], await _prices(request, request.app.state.public_stocks, svc, s, user["id"])
     )
@@ -301,7 +339,11 @@ async def get_orderbook(code: str, request: Request, svc: StocksDep):
     quote = await _quote(request.app.state, svc, code)
     if not quote:
         raise HTTPException(503, "현재가를 알 수 없어 호가를 만들지 못했어요")
-    return orderbook.build(code, quote, await _tick(request.app.state, code))
+    tick = await _tick(request.app.state, code)
+    base = await _base_price(request.app.state, code, quote)
+    limits = price_limits.price_limits(base, tick)
+    book = price_limits.clip_book(orderbook.build(code, quote, tick), limits)
+    return {**book, **price_limits.fields(limits, base)}
 
 
 async def match_forever(state, interval: float) -> None:

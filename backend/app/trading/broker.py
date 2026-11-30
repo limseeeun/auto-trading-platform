@@ -1,7 +1,7 @@
 """KiwoomBroker: 사용자 키로 키움에 주문
 
 place_order 순서
-  설정 확인 → 1회 주문 한도 → 사용자 키 조회 → 일일 손실 한도(잔고 조회) → 키움 주문 → 기록
+  장 운영 시간 → 설정 확인 → 1회 주문 한도 → 사용자 키 조회 → 일일 손실 한도(잔고 조회) → 키움 주문 → 기록
   어느 단계에서 막혀도 주문 기록(BLOCKED/REJECTED)과 사유를 남긴다.
   키움 return_code 0은 '접수'이므로 상태는 SUBMITTED. 체결은 sync_orders로 갱신한다.
 """
@@ -15,6 +15,7 @@ from app import db
 from app.core.config import settings
 from app.kiwoom import parse, platform
 from app.kiwoom.client import KiwoomCredentials, KiwoomError, KiwoomTradeApi
+from app.market import session as market_session
 from app.trading import credentials, risk
 from app.trading.models import KiwoomOrder, KiwoomSetting
 
@@ -86,6 +87,9 @@ async def place_order(
         price=float(limit_price if limit_price is not None else ref_price), reason=dict(reason or {}),
     )
     try:
+        st = market_session.status()
+        if not st["accepting_orders"]:  # 자동매매 주문도 장이 닫혀 있으면 보내지 않는다 (예약하지 않음)
+            raise risk.RiskBlocked("market_closed", market_session.closed_message(st))
         risk.check_order(setting, quantity * order.price)
         creds = await asyncio.to_thread(credentials.get_credentials, user_id, env)
         if creds is None:
