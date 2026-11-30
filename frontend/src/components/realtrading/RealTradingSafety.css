@@ -46,3 +46,7 @@
 
 /* 라이트 모드: 확인 중 행 배경이 표 줄무늬에 묻히지 않게 조금 진하게 */
 :root[data-theme='light'] .rt-row-unknown td { background: color-mix(in srgb, var(--warn) 12%, var(--card)); }
+
+/* 키 배지·접는 칸 제목의 아이콘 정렬 (이모지 대신 lucide 아이콘) */
+.key-badge { display: inline-flex; align-items: center; gap: var(--space-1); }
+.rt-fold-title { display: inline-flex; align-items: center; gap: var(--space-2); }

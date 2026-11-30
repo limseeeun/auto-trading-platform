@@ -1,28 +1,14 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Gauge, Hourglass, Pencil, Power, ShieldAlert } from 'lucide-react'
 import { api } from '../../api.js'
 import { fmtNum, fmtPct, fmtTime, fmtWon, pctClass } from '../../format.js'
 import { usePolling } from '../../hooks.js'
-import ConfirmDialog from '../common/ConfirmDialog.jsx'
 import ModifyOrderModal from '../common/ModifyOrderModal.jsx'
-import RiskNotice from '../common/RiskNotice.jsx'
 import { useKillSwitch } from '../common/killSwitch.js'
-import { allConsented, emptyConsent, liveConfirmLabel, liveNoticeVariant } from '../common/riskConsent.js'
 import { apiErrorText } from '../common/orderErrors.js'
-import {
-  ENV_LABEL, RISK_DEFAULTS, RISK_RANGE, canCancel, canModify, dailyOrderProgress, errText, lossRatio, modifiedToMap,
-  orderStatusView, riskSettingsProblem,
-} from './logic.js'
+import { ActivationForm, EnvPicker, RiskLimitsFields, useLiveActivation, useSettingsForm } from './KiwoomSettingsParts.jsx'
+import { ENV_LABEL, canCancel, canModify, dailyOrderProgress, errText, lossRatio, modifiedToMap, orderStatusView } from './logic.js'
 import './RealTradingSafety.css'
-
-// 설정 응답 → 입력칸 값 (위험 제한 2칸이 없는 예전 서버면 기본값)
-const toForm = (s) => ({
-  env: s.env,
-  max_order_amount: s.max_order_amount,
-  daily_loss_limit: s.daily_loss_limit,
-  max_position_pct: s.max_position_pct ?? RISK_DEFAULTS.max_position_pct,
-  max_daily_orders: s.max_daily_orders ?? RISK_DEFAULTS.max_daily_orders,
-})
 
 // 오늘 주문 수 진행 막대 ("오늘 주문 7 / 20회", 80% 이상이면 경고 색)
 export function DailyOrdersMeter({ settings, className = '' }) {
@@ -47,63 +33,25 @@ export function DailyOrdersMeter({ settings, className = '' }) {
 }
 
 // 서버·한도 설정, 확인 문구로 활성화, 실거래 끄기
+//   입력·저장·활성화 부품은 KiwoomSettingsParts.jsx (키움 연결 가이드와 같이 씀)
 export function SettingsCard({ settings, onChange }) {
-  const [form, setForm] = useState(null)
-  const [confirm, setConfirm] = useState('')
   const [msg, setMsg] = useState(null)
-  // 활성화 직전 위험 고지 창: null(닫힘) | { consent, busy, error }
-  const [notice, setNotice] = useState(null)
   const killSwitch = useKillSwitch()
-
-  // 설정을 주기적으로 다시 받아도 입력 중인 값이 지워지지 않게, 저장된 값이 바뀔 때만 입력칸을 맞춘다
-  const saved = settings ? JSON.stringify(toForm(settings)) : null
-  useEffect(() => {
-    if (saved) setForm(JSON.parse(saved))
-  }, [saved])
+  const act = useLiveActivation(settings, onChange, setMsg)
+  const { form, setForm, dirty, problem, save } = useSettingsForm(settings, (s) => (onChange(s), act.setConfirm('')), setMsg)
 
   if (!settings || !form) return <section className="card"><p className="empty">설정 불러오는 중...</p></section>
 
-  const base = toForm(settings)
-  const dirty = form.env !== base.env || Number(form.max_order_amount) !== base.max_order_amount ||
-    Number(form.daily_loss_limit) !== base.daily_loss_limit ||
-    Number(form.max_position_pct) !== base.max_position_pct || Number(form.max_daily_orders) !== base.max_daily_orders
-  const problem = dirty ? riskSettingsProblem(form) : null
-  const run = async (fn, okText) => {
+  const deactivate = async () => {
     try {
-      onChange(await fn())
-      setMsg({ ok: true, text: okText })
-      setConfirm('')
+      onChange(await api.kwDeactivate())
+      setMsg({ ok: true, text: '실거래를 껐어요' })
+      act.setConfirm('')
     } catch (e) {
       if (e.code === 'KILL_SWITCH_ACTIVE') killSwitch.refresh()
       setMsg({ ok: false, text: apiErrorText(e) })
     }
   }
-  const save = () =>
-    run(() => api.kwSaveSettings({
-      ...form,
-      max_order_amount: Number(form.max_order_amount),
-      daily_loss_limit: Number(form.daily_loss_limit),
-      max_position_pct: Number(form.max_position_pct),
-      max_daily_orders: Number(form.max_daily_orders),
-    }), settings.enabled ? '저장했어요. 설정이 바뀌어 실거래가 꺼졌으니 다시 활성화하세요' : '저장했어요')
-  // 확인 문구까지 맞으면 바로 켜지 않고 위험 고지 창을 먼저 띄운다
-  const noticeVariant = liveNoticeVariant(settings.env)
-  const openNotice = () => setNotice({ consent: emptyConsent(noticeVariant), busy: false, error: null })
-  const activate = async () => {
-    setNotice((n) => ({ ...n, busy: true, error: null }))
-    try {
-      onChange(await api.kwActivate(confirm))
-      setNotice(null)
-      setMsg({ ok: true, text: '실거래를 켰어요' })
-      setConfirm('')
-    } catch (e) {
-      if (e.code === 'KILL_SWITCH_ACTIVE') killSwitch.refresh()
-      // 에러는 창 안에 보여 주고 창은 닫지 않는다 (ConfirmDialog 규칙)
-      setNotice((n) => n && { ...n, busy: false, error: apiErrorText(e) })
-    }
-  }
-  const [pMin, pMax] = RISK_RANGE.max_position_pct
-  const [dMin, dMax] = RISK_RANGE.max_daily_orders
 
   return (
     <section className={`card rt-settings ${settings.enabled ? 'on' : ''}`}>
@@ -114,44 +62,9 @@ export function SettingsCard({ settings, onChange }) {
         </span>
       </div>
 
-      <div className="seg rt-env">
-        {['mock', 'real'].map((env) => (
-          <button key={env} type="button" className={form.env === env ? 'on' : ''} onClick={() => setForm({ ...form, env })}>
-            {ENV_LABEL[env]}
-          </button>
-        ))}
-      </div>
-      {form.env === 'real' && <p className="notice rt-warn">실전 서버는 실제 돈으로 거래돼요. 손실이 날 수 있어요</p>}
-
-      <div className="form-grid rt-limits">
-        <label>
-          1회 주문 한도(원)
-          <input type="number" min="10000" step="10000" value={form.max_order_amount}
-            onChange={(e) => setForm({ ...form, max_order_amount: e.target.value })} />
-        </label>
-        <label>
-          하루 손실 한도(원)
-          <input type="number" min="10000" step="10000" value={form.daily_loss_limit}
-            onChange={(e) => setForm({ ...form, daily_loss_limit: e.target.value })} />
-        </label>
-        <label title="한 종목이 추정 자산에서 차지할 수 있는 최대 비중이에요. 매수한 뒤의 비중으로 계산해요">
-          한 종목 최대 비중(%)
-          <input type="number" min={pMin} max={pMax} step="1" value={form.max_position_pct}
-            aria-invalid={problem?.startsWith('종목 비중') || undefined}
-            onChange={(e) => setForm({ ...form, max_position_pct: e.target.value })} />
-        </label>
-        <label title="직접 주문과 자동매매 주문을 합친 횟수예요. 막히거나 거부된 주문과 정정은 세지 않아요">
-          하루 최대 주문 횟수(회)
-          <input type="number" min={dMin} max={dMax} step="1" value={form.max_daily_orders}
-            aria-invalid={problem?.startsWith('하루 주문') || undefined}
-            onChange={(e) => setForm({ ...form, max_daily_orders: e.target.value })} />
-        </label>
-      </div>
-      <p className="muted small">
-        하루 손실이 한도에 닿으면 주문을 막고 실거래를 자동으로 꺼요. 종목 비중은 {pMin}~{pMax}%, 주문 횟수는 {dMin}~{dMax}회로 정할 수 있어요
-      </p>
+      <EnvPicker form={form} setForm={setForm} />
+      <RiskLimitsFields form={form} setForm={setForm} problem={problem} />
       {settings.enabled && <p className="notice rt-warn">값을 바꾸면 실거래가 자동으로 꺼지고 다시 활성화해야 해요</p>}
-      {problem && <p className="msg-err rt-form-problem">{problem}</p>}
       <button className="btn" disabled={!dirty || !!problem} onClick={save}>설정 저장</button>
       <DailyOrdersMeter settings={settings} />
 
@@ -161,7 +74,7 @@ export function SettingsCard({ settings, onChange }) {
             <p className="small">
               {ENV_LABEL[settings.env]}로 주문할 수 있어요 {settings.activated_at && <span className="muted">({fmtTime(settings.activated_at)} 활성화)</span>}
             </p>
-            <button className="btn rt-stop" onClick={() => run(api.kwDeactivate, '실거래를 껐어요')} title="실거래 주문만 꺼요. 자동매매까지 모두 멈추려면 화면 위 긴급 정지를 쓰세요">
+            <button className="btn rt-stop" onClick={deactivate} title="실거래 주문만 꺼요. 자동매매까지 모두 멈추려면 화면 위 긴급 정지를 쓰세요">
               <Power size={16} aria-hidden="true" />
               실거래 끄기
             </button>
@@ -169,41 +82,13 @@ export function SettingsCard({ settings, onChange }) {
         ) : (
           <>
             {settings.disabled_reason && <p className="msg-err">꺼진 이유: {settings.disabled_reason}</p>}
-            {killSwitch.active && (
-              <p className="msg-err">긴급 정지 중이라 실거래를 켤 수 없어요. 화면 위 띠에서 긴급 정지를 먼저 해제하세요</p>
-            )}
-            <p className="small">
-              켜려면 아래 문구를 그대로 입력하세요: <b>{settings.confirm_text}</b>
-            </p>
-            <div className="rt-confirm">
-              <input value={confirm} onChange={(e) => setConfirm(e.target.value)} placeholder={settings.confirm_text} />
-              <button className="btn btn-primary" disabled={dirty || killSwitch.active || confirm.trim() !== settings.confirm_text}
-                onClick={openNotice}>
-                활성화
-              </button>
-            </div>
-            {dirty && <p className="muted small">설정을 먼저 저장하세요</p>}
+            <ActivationForm settings={settings} act={act} disabled={dirty}>
+              {dirty && <p className="muted small">설정을 먼저 저장하세요</p>}
+            </ActivationForm>
           </>
         )}
       </div>
       {msg && <p className={msg.ok ? 'msg-ok' : 'msg-err'}>{msg.text}</p>}
-
-      <ConfirmDialog
-        open={!!notice}
-        title={settings.env === 'real' ? '실거래 시작 전 확인' : '모의 실거래 시작 전 확인'}
-        tone={settings.env === 'real' ? 'real' : 'mock'}
-        confirmLabel={liveConfirmLabel(settings.env)}
-        confirmDisabled={!notice || !allConsented(notice.consent, noticeVariant) || killSwitch.active}
-        busy={notice?.busy}
-        error={notice?.error || (killSwitch.active ? '긴급 정지 중이라 실거래를 켤 수 없어요' : null)}
-        onConfirm={activate}
-        onCancel={() => setNotice(null)}
-      >
-        {notice && (
-          <RiskNotice variant={noticeVariant} value={notice.consent}
-            onChange={(consent) => setNotice((n) => ({ ...n, consent }))} />
-        )}
-      </ConfirmDialog>
     </section>
   )
 }

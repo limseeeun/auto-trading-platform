@@ -8,11 +8,12 @@ import StockBrowser from '../education/practice/StockBrowser.jsx'
 import StockDetail from '../education/practice/StockDetail.jsx'
 import TradeBox from '../education/practice/TradeBox.jsx'
 import '../education/edu.css'
-import { Clock, FlaskConical, TriangleAlert } from 'lucide-react'
+import { Bell, Clock, FlaskConical, KeyRound, TriangleAlert } from 'lucide-react'
 import '../common/badges.css'
 import { isAuction, limitHit, nextOpenText, priceLimits, sessionBlock } from '../common/market.js'
 import { useKillSwitch } from '../common/killSwitch.js'
 import { DailyOrdersMeter, KiwoomOrders, SettingsCard } from './KiwoomPanels.jsx'
+import KiwoomGuide from './KiwoomGuide.jsx'
 import { ENV_LABEL, ORDER_RESULT_TEXT, errText, isOpen, keyStatus, lossRatio, unknownOrderWarning } from './logic.js'
 import './realtrading.css'
 import './RealTradingSafety.css'
@@ -180,6 +181,7 @@ export default function RealTradingPage({ symbols = [], alerts = [], anomalies =
   const liveKiwoom = symbols.some((s) => s.source === 'kiwoom')
   const key = keyStatus(settings)
   const ratio = lossRatio(account?.today, settings?.daily_loss_limit)
+  const onSettingsChange = (s) => (setSettings(s), setOrdersTick((t) => t + 1))
 
   return (
     <main className="paper-main">
@@ -203,6 +205,7 @@ export default function RealTradingPage({ symbols = [], alerts = [], anomalies =
         </div>
       </section>
       <div className="paper-content practice">
+        <KiwoomGuide settings={settings} account={account} onChange={onSettingsChange} />
         <div className={`feed-status ${settings?.enabled ? 'real' : 'mock'}`}>
           <span className="dot" />
           {settings ? `${ENV_LABEL[settings.env]} · ${settings.enabled ? '주문 가능' : '실거래 꺼짐'}` : '설정 확인 중...'}
@@ -213,7 +216,8 @@ export default function RealTradingPage({ symbols = [], alerts = [], anomalies =
           </span>
           {key && (
             <span className={`key-badge ${key.real ? 'real' : key.text.startsWith('등록된 키:') ? 'mock' : 'none'}`}>
-              🔑 {key.text}
+              <KeyRound size={12} aria-hidden="true" />
+              {key.text}
             </span>
           )}
         </div>
@@ -314,16 +318,16 @@ export default function RealTradingPage({ symbols = [], alerts = [], anomalies =
             names={names}
             onChanged={refreshOrders}
           />
-          <SettingsCard settings={settings} onChange={(s) => (setSettings(s), setOrdersTick((t) => t + 1))} />
+          <SettingsCard settings={settings} onChange={onSettingsChange} />
         </div>
 
         <div className="practice-folds">
           <details className="beginner-fold card">
-            <summary><span>🔔 실시간 알림</span><small>{alerts.length ? `${fmtNum(alerts.length)}건 · ` : ''}클릭해서 펼치기</small></summary>
+            <summary><span className="rt-fold-title"><Bell size={14} aria-hidden="true" />실시간 알림</span><small>{alerts.length ? `${fmtNum(alerts.length)}건 · ` : ''}클릭해서 펼치기</small></summary>
             <div className="beginner-fold-body"><AlertFeed alerts={alerts} /></div>
           </details>
           <details className="beginner-fold card">
-            <summary><span>⚠️ AI 이상거래 탐지</span><small>{anomalies.length ? `${fmtNum(anomalies.length)}건 · ` : ''}클릭해서 펼치기</small></summary>
+            <summary><span className="rt-fold-title"><TriangleAlert size={14} aria-hidden="true" />AI 이상거래 탐지</span><small>{anomalies.length ? `${fmtNum(anomalies.length)}건 · ` : ''}클릭해서 펼치기</small></summary>
             <div className="beginner-fold-body"><AnomalyPanel anomalies={anomalies} onSelect={select} /></div>
           </details>
         </div>
