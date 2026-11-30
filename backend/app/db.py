@@ -3,7 +3,7 @@
 import logging
 import time
 
-from sqlalchemy import create_engine, inspect, text
+from sqlalchemy import Integer, create_engine, inspect, text
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 from sqlalchemy.pool import StaticPool
@@ -63,6 +63,15 @@ _ADDED_COLUMNS = {
 }
 
 
+# 이미 만들어진 컬럼의 타입을 바꿀 것. 기존 값은 반올림해서 옮긴다 (PostgreSQL만, SQLite는 테스트용 새 DB라 필요 없음)
+_ALTERED_TYPES = {
+    # 가상계좌 금액: 실수 → 원 단위 정수 (avg_price는 소수가 생기는 값이라 그대로)
+    "edu_accounts": {"initial_cash": "BIGINT", "cash": "BIGINT"},
+    "edu_trades": {"price": "INTEGER", "fee": "INTEGER", "realized_pnl": "BIGINT"},
+    "edu_open_orders": {"price": "INTEGER"},
+}
+
+
 def _migrate() -> None:
     insp = inspect(engine)
     with engine.begin() as conn:
@@ -72,6 +81,14 @@ def _migrate() -> None:
                 if col not in existing:
                     conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {col} {typ}"))
                     log.info("DB 컬럼 추가: %s.%s", table, col)
+        if engine.dialect.name != "postgresql":
+            return
+        for table, cols in _ALTERED_TYPES.items():
+            current = {c["name"]: c["type"] for c in insp.get_columns(table)}
+            for col, typ in cols.items():
+                if col in current and not isinstance(current[col], Integer):
+                    conn.execute(text(f"ALTER TABLE {table} ALTER COLUMN {col} TYPE {typ} USING ROUND({col})::{typ}"))
+                    log.info("DB 컬럼 타입 변경: %s.%s → %s", table, col, typ)
 
 
 def get_session():

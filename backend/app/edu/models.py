@@ -5,7 +5,7 @@
 
 from datetime import date, datetime, timezone
 
-from sqlalchemy import Date, DateTime, Float, Integer, String, UniqueConstraint
+from sqlalchemy import BigInteger, Date, DateTime, Float, Integer, String, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
@@ -41,8 +41,9 @@ class EduAccount(Base):
     __tablename__ = "edu_accounts"
 
     user_id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    initial_cash: Mapped[float] = mapped_column(Float)
-    cash: Mapped[float] = mapped_column(Float)
+    # 금액은 모두 원 단위 정수. 평균 단가(avg_price)만 나눗셈 결과라 소수로 둔다
+    initial_cash: Mapped[int] = mapped_column(BigInteger)
+    cash: Mapped[int] = mapped_column(BigInteger)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
@@ -65,9 +66,9 @@ class EduTrade(Base):
     symbol: Mapped[str] = mapped_column(String(20))
     side: Mapped[str] = mapped_column(String(4))
     quantity: Mapped[int] = mapped_column(Integer)
-    price: Mapped[float] = mapped_column(Float)
-    fee: Mapped[float] = mapped_column(Float)
-    realized_pnl: Mapped[float | None] = mapped_column(Float, nullable=True)  # 매도 시 실현손익
+    price: Mapped[int] = mapped_column(Integer)
+    fee: Mapped[int] = mapped_column(Integer)
+    realized_pnl: Mapped[int | None] = mapped_column(BigInteger, nullable=True)  # 매도 시 실현손익
     # 자동매매 주문이면 전략 ID, 직접 주문이면 None
     strategy_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
@@ -83,7 +84,7 @@ class EduOpenOrder(Base):
     symbol: Mapped[str] = mapped_column(String(20), index=True)
     side: Mapped[str] = mapped_column(String(4))
     quantity: Mapped[int] = mapped_column(Integer)
-    price: Mapped[float] = mapped_column(Float)  # 지정가
+    price: Mapped[int] = mapped_column(Integer)  # 지정가
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
