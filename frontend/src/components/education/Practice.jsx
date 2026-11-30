@@ -129,6 +129,20 @@ export default function Practice({ onBadge, symbols = [], alerts = [], anomalies
     if (r.badges?.length) onBadge?.(r.badges)
   }
 
+  // 미체결 주문 정정 (정정 창에서 호출). 실패하면 throw → 창 안에 에러 표시
+  const modify = async (id, body, key) => {
+    const r = await api.eduModifyOrder(id, body, key)
+    forget(r.account)
+    setMsg({
+      ok: true,
+      text: r.status === 'filled'
+        ? `정정한 가격 ${fmtNum(r.price)}원에 바로 체결됐어요`
+        : `미체결 주문을 ${fmtNum(r.price)}원 ${fmtNum(body.quantity)}주로 정정했어요`,
+    })
+    if (r.status === 'filled') loadTrades()
+    if (r.badges?.length) onBadge?.(r.badges)
+  }
+
   const cancel = async (id) => {
     try {
       forget(await api.eduCancelOrder(id))
@@ -244,6 +258,8 @@ export default function Practice({ onBadge, symbols = [], alerts = [], anomalies
           account={account}
           onOrder={order}
           onCancel={cancel}
+          onModify={modify}
+          onStale={load}
           msg={msg}
           symbols={symbols}
           env="paper"

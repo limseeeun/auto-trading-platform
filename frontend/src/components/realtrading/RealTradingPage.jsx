@@ -11,8 +11,9 @@ import '../education/edu.css'
 import { Clock, FlaskConical, TriangleAlert } from 'lucide-react'
 import '../common/badges.css'
 import { isAuction, limitHit, nextOpenText, priceLimits, sessionBlock } from '../common/market.js'
-import { KiwoomOrders, SettingsCard } from './KiwoomPanels.jsx'
-import { ENV_LABEL, ORDER_RESULT_TEXT, errText, isOpen, keyStatus, lossRatio } from './logic.js'
+import { useKillSwitch } from '../common/killSwitch.js'
+import { DailyOrdersMeter, KiwoomOrders, SettingsCard } from './KiwoomPanels.jsx'
+import { ENV_LABEL, ORDER_RESULT_TEXT, errText, isOpen, keyStatus, lossRatio, unknownOrderWarning } from './logic.js'
 import './realtrading.css'
 import './RealTradingSafety.css'
 
@@ -57,12 +58,19 @@ export default function RealTradingPage({ symbols = [], alerts = [], anomalies =
     loadSettings()
     loadWatch()
   }, [loadSettings, loadWatch])
+  // 설정도 10초마다 다시 받는다: 오늘 주문 수(today_order_count), 손실 한도·긴급 정지로 꺼진 실거래 상태 반영
   useEffect(() => {
     loadAccount()
     loadOrders()
-    const id = setInterval(() => (loadAccount(), loadOrders()), 10000)
+    const id = setInterval(() => (loadAccount(), loadOrders(), loadSettings()), 10000)
     return () => clearInterval(id)
-  }, [loadAccount, loadOrders, settings?.env, ordersTick])
+  }, [loadAccount, loadOrders, loadSettings, settings?.env, ordersTick])
+
+  // 긴급 정지를 켜고 끄면 서버가 실거래를 끄므로 설정을 바로 다시 받는다
+  const killSwitch = useKillSwitch()
+  useEffect(() => {
+    if (killSwitch.loaded) (loadSettings(), setOrdersTick((t) => t + 1))
+  }, [killSwitch.active, killSwitch.loaded, loadSettings])
 
   // 종목 정보(이름·시장)는 종목 목록에서, 가격은 실거래 현재가(키움, 없으면 최근 시세)로
   useEffect(() => {
@@ -105,7 +113,7 @@ export default function RealTradingPage({ symbols = [], alerts = [], anomalies =
         symbol: h.symbol, quantity: h.quantity, sellable: h.sellable, avg_price: h.avg_price,
       })),
       open_orders: orders.filter(isOpen).map((o) => ({
-        id: o.id, symbol: o.symbol, name: names[o.symbol] ?? o.symbol, side: o.side,
+        id: o.id, symbol: o.symbol, name: names[o.symbol] ?? o.symbol, side: o.side, order_type: o.order_type, status: o.status,
         price: o.price, quantity: o.quantity - (o.filled_qty ?? 0), created_at: o.created_at,
       })),
     }),
@@ -115,6 +123,7 @@ export default function RealTradingPage({ symbols = [], alerts = [], anomalies =
   const guard = (side, qty, price) => {
     if (!settings) return '실거래 설정을 불러오는 중이에요'
     if (keyStatus(settings)?.missing) return keyStatus(settings).missing
+    if (!settings.enabled && killSwitch.active) return '긴급 정지 중이라 실거래 주문을 낼 수 없어요. 화면 위 띠에서 해제한 뒤 실거래를 다시 켜세요'
     if (!settings.enabled) return '실거래가 꺼져 있어요. 아래 키움 연결 설정에서 먼저 켜세요'
     const closed = sessionBlock(session)
     if (closed) return closed
@@ -152,6 +161,16 @@ export default function RealTradingPage({ symbols = [], alerts = [], anomalies =
       setMsg({ ok: false, text: errText(e) })
     }
   }
+
+  // 미체결 주문 정정 (정정 창에서 호출). 키움은 새 주문번호를 만든다. 실패하면 throw → 창 안에 에러 표시
+  const modify = async (id, body, key) => {
+    const o = await api.kwModifyOrder(id, body, key)
+    setMsg({ ok: true, text: `정정 주문을 보냈어요: #${id} → #${o.id} (${fmtNum(o.price)}원 ${fmtNum(o.quantity)}주)` })
+    setOrdersTick((t) => t + 1)
+  }
+  const refreshOrders = () => setOrdersTick((t) => t + 1)
+  // 같은 종목·방향에 확인 중(UNKNOWN)인 주문이 있으면 주문 확인 창에 경고
+  const confirmWarning = (p) => unknownOrderWarning(orders, p.symbol, p.side)
 
   const select = (code) => {
     setSymbol(code)
@@ -229,6 +248,7 @@ export default function RealTradingPage({ symbols = [], alerts = [], anomalies =
           ) : (
             <p className="empty">{accountError ? `키움 계좌를 불러오지 못했어요: ${accountError}` : '키움 계좌 불러오는 중...'}</p>
           )}
+          <DailyOrdersMeter settings={settings} />
         </section>
 
         <div className="practice-grid" {...explain.handlers}>
@@ -247,6 +267,9 @@ export default function RealTradingPage({ symbols = [], alerts = [], anomalies =
             account={tradeAccount}
             onOrder={order}
             onCancel={cancel}
+            onModify={modify}
+            onStale={refreshOrders}
+            confirmWarning={confirmWarning}
             msg={msg}
             symbols={symbols}
             loadBook={api.kwOrderbook}
@@ -285,7 +308,12 @@ export default function RealTradingPage({ symbols = [], alerts = [], anomalies =
               </div>
             )}
           </section>
-          <KiwoomOrders refreshKey={ordersTick} />
+          <KiwoomOrders
+            refreshKey={ordersTick}
+            env={settings?.env === 'real' ? 'real' : 'mock'}
+            names={names}
+            onChanged={refreshOrders}
+          />
           <SettingsCard settings={settings} onChange={(s) => (setSettings(s), setOrdersTick((t) => t + 1))} />
         </div>
 

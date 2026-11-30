@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { api } from '../../../api.js'
 import { fmtNum, fmtTime, fmtWon } from '../../../format.js'
 import StrategyPanel from '../../StrategyPanel.jsx'
 import ConfirmDialog from '../../common/ConfirmDialog.jsx'
@@ -6,7 +7,8 @@ import EnvBadge from '../../common/EnvBadge.jsx'
 import {
   clampPrice, limitViolation, limitViolationFromError, newIdempotencyKey, priceLimits, sendWithKey,
 } from '../../common/market.js'
-import { errText } from '../../realtrading/logic.js'
+import ModifyOrderModal from '../../common/ModifyOrderModal.jsx'
+import { errText, openOrderCancelable, openOrderModifiable } from '../../realtrading/logic.js'
 import OrderBook from './OrderBook.jsx'
 import { estimate, maxBuy, quickQty, stepPrice, tickSize, validPrice } from './trade.js'
 import './TradeBox.css'
@@ -27,10 +29,13 @@ const TABS = [
 //   onOrder(symbol, name, side, qty, opts, idempotencyKey): 주문을 보내는 함수. 실패하면 throw (확인 창 안에 에러 표시)
 //   env: 주문이 나가는 곳 ('paper' 가상계좌 | 'mock' 키움 모의 | 'real' 키움 실전) → 확인 창의 띠·배지
 //   onBook: 호가를 받을 때마다 호출 (상한가·하한가 배지용)
+//   onModify(id, { price, quantity }, idempotencyKey): 미체결 주문 정정. 있으면 '정정' 버튼이 보인다. 실패하면 throw
+//   onStale(): 정정하려던 주문이 이미 체결·취소됐을 때 목록 새로고침
+//   confirmWarning(order): 주문 확인 창에 띄울 경고 문장 (예: 같은 종목·방향에 확인 중인 주문) 또는 null
 export default function TradeBox({
   symbol, name, account, onOrder, onCancel, msg, symbols,
   loadBook, fallbackPrice = 0, guard, strategyAccount = 'paper', autoBlock = null,
-  env = 'paper', onBook: onBookUpdate,
+  env = 'paper', onBook: onBookUpdate, onModify, onStale, confirmWarning,
 }) {
   const [tab, setTab] = useState('buy')
   const [type, setType] = useState('limit')
@@ -46,6 +51,7 @@ export default function TradeBox({
   const [dialogError, setDialogError] = useState(null)
   const keyRef = useRef(null)
   const sendingRef = useRef(false)
+  const [editing, setEditing] = useState(null) // 정정 창에 띄운 미체결 주문
 
   // 종목이 바뀌면 주문 가격은 새 호가를 받을 때 현재가로 다시 채운다
   useEffect(() => {
@@ -139,6 +145,7 @@ export default function TradeBox({
   const fitLabel = (v) => `${v.kind === 'upper' ? '상한가' : '하한가'}(${fmtNum(v.limit)}원)로 맞추기`
   const pendingViolation =
     pending && serverLimit?.symbol === pending.symbol && serverLimit.price === pending.opts.price ? serverLimit : null
+  const pendingWarning = pending ? confirmWarning?.(pending) ?? null : null
 
   return (
     <section className="card trade-box">
@@ -272,7 +279,16 @@ export default function TradeBox({
                   <td className={o.side === 'buy' ? 'up' : 'down'}>{o.side === 'buy' ? '매수' : '매도'}</td>
                   <td className="r num">{fmtNum(o.price)}원</td>
                   <td className="r num">{fmtNum(o.quantity)}주</td>
-                  <td className="r"><button className="btn btn-ghost small-btn" onClick={() => onCancel(o.id)}>취소</button></td>
+                  <td className="r tb-row-actions">
+                    {openOrderCancelable(o) ? (
+                      <>
+                        {onModify && openOrderModifiable(o) && <button className="btn btn-ghost small-btn" onClick={() => setEditing(o)}>정정</button>}
+                        <button className="btn btn-ghost small-btn" onClick={() => onCancel(o.id)}>취소</button>
+                      </>
+                    ) : (
+                      <span className="muted small" title="확인 중인 주문은 정정·취소할 수 없어요">-</span>
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -313,6 +329,7 @@ export default function TradeBox({
               )}
             </dl>
             {pending.type === 'market' && <p className="cd-order-note">시장가는 체결 순간 가격에 따라 금액이 달라질 수 있어요</p>}
+            {pendingWarning && <p className="tb-confirm-warn" role="alert">{pendingWarning}</p>}
             {pendingViolation && (
               <button type="button" className="btn btn-ghost cd-order-fix" onClick={() => fitToLimit(pendingViolation)} disabled={busy}>
                 {fitLabel(pendingViolation)}
@@ -321,6 +338,17 @@ export default function TradeBox({
           </div>
         )}
       </ConfirmDialog>
+
+      {editing && onModify && (
+        <ModifyOrderModal
+          order={{ id: editing.id, symbol: editing.symbol, name: editing.name, side: editing.side, price: editing.price, remaining: editing.quantity }}
+          env={env}
+          loadBook={loadBook ?? api.eduOrderbook}
+          onSubmit={onModify}
+          onStale={onStale}
+          onClose={() => setEditing(null)}
+        />
+      )}
     </section>
   )
 }
