@@ -15,18 +15,36 @@ describe('apiError (에러 응답 → Error)', () => {
     expect(err.status).toBe(422)
   })
 
-  it('detail이 문자열이면 지금처럼 JSON 문자열을 message에 (code 없음)', () => {
+  it('detail이 문자열이면 따옴표 없이 그대로 message (code 없음)', () => {
     const err = apiError(res(400), { detail: '등록된 키움 키가 없습니다' })
-    expect(err.message).toBe('"등록된 키움 키가 없습니다"')
+    expect(err.message).toBe('등록된 키움 키가 없습니다')
     expect(err.code).toBeUndefined()
     expect(err.data).toBeUndefined()
     expect(err.status).toBe(400)
   })
 
-  it('검증 오류 배열도 지금처럼 JSON 문자열', () => {
-    const err = apiError(res(422), { detail: [{ msg: 'too small' }] })
-    expect(err.message).toBe('[{"msg":"too small"}]')
+  it('FastAPI 422 검증 오류 배열은 "필드: 사유" 한국어로, 원본은 err.data', () => {
+    const detail = [
+      { type: 'missing', loc: ['body', 'symbol'], msg: 'Field required', input: {} },
+      { type: 'date_from_datetime_parsing', loc: ['body', 'start_date'], msg: 'Input should be a valid date', input: '' },
+      { type: 'greater_than', loc: ['body', 'initial_cash'], msg: 'Input should be greater than 0', ctx: { gt: 0 } },
+    ]
+    const err = apiError(res(422), { detail })
+    expect(err.message).toBe('종목: 입력해 주세요 · 시작일: 날짜 형식이 아니에요 · 초기 자금: 값이 너무 작아요')
+    expect(err.data).toEqual(detail)
     expect(err.code).toBeUndefined()
+    expect(err.status).toBe(422)
+  })
+
+  it('422 배열에서 모르는 필드는 이름 그대로, 모르는 사유는 기본 문장', () => {
+    const err = apiError(res(422), { detail: [{ type: 'weird', loc: ['query', 'foo'], msg: 'x' }, { msg: 'too small' }] })
+    expect(err.message).toBe('foo: 올바른 값이 아니에요 · 올바른 값이 아니에요')
+    expect(apiError(res(422), { detail: [] }).message).toBe('입력값을 확인해 주세요')
+  })
+
+  it('422 배열의 목록 인덱스는 건너뛰고 필드 이름을 찾는다', () => {
+    const err = apiError(res(422), { detail: [{ type: 'int_parsing', loc: ['body', 'orders', 0, 'quantity'] }] })
+    expect(err.message).toBe('수량: 숫자를 입력해 주세요')
   })
 
   it('detail이 없으면 상태 코드와 문장', () => {

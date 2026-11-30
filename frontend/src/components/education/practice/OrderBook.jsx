@@ -20,7 +20,7 @@ export default function OrderBook({ symbol, onPick, picked, openPrices, onBook, 
           setError(null)
           onBook?.(b)
         })
-        .catch((e) => alive && setError(e.message.replace(/^"|"$/g, '')))
+        .catch((e) => alive && setError(e.message))
     fetchBook()
     const id = setInterval(fetchBook, 2500)
     return () => {
