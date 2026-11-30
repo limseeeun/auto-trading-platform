@@ -36,12 +36,16 @@ export default function TimeMachinePage() {
         <>
           <div className="tm-top">
             <div className="seg">
-              <button className="on">직접 매매</button>
-              <button disabled title="다음 PR에서 추가합니다">자동 백테스트</button>
+              <button className={mode === 'manual' ? 'on' : ''} onClick={() => setMode('manual')}>직접 매매</button>
+              <button className={mode === 'backtest' ? 'on' : ''} onClick={() => setMode('backtest')}>자동 백테스트</button>
             </div>
             <span className="notice ok"><b>한국투자 실제 미국주식 일봉</b>으로 과거 시장을 재생합니다</span>
           </div>
-          {overseasSymbols.length ? <ManualTrading symbols={overseasSymbols} market="overseas" /> : <p className="empty">해외 종목을 불러오는 중...</p>}
+          {overseasSymbols.length ? (
+            mode === 'manual'
+              ? <ManualTrading symbols={overseasSymbols} market="overseas" />
+              : <Backtest symbols={overseasSymbols} market="overseas" />
+          ) : <p className="empty">해외 종목을 불러오는 중...</p>}
         </>
       ) : (
         <>
