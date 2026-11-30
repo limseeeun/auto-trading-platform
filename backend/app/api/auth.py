@@ -1,12 +1,16 @@
-from fastapi import APIRouter, HTTPException
+import asyncio
+
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from app.api.strategies import SessionDep
+from app.auth import lockout
 from app.auth.deps import CurrentUser
 from app.auth.models import User
 from app.auth.security import create_token, hash_password, verify_password
+from app.core.errors import ApiError
 from app.edu import account
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -40,11 +44,39 @@ def register(body: Credentials, s: SessionDep):
     return _token_response(user)
 
 
+def _client_ip(request: Request) -> str:
+    # nginx가 넘긴 X-Forwarded-For를 ProxyHeadersMiddleware(app/main.py)가 request.client에 반영한다
+    return request.client.host if request.client else "unknown"
+
+
+def _verify(s, username: str, password: str) -> User | None:
+    user = s.scalar(select(User).where(User.username == username))
+    if user and verify_password(password, user.password_hash):
+        return user
+    return None
+
+
 @router.post("/login")
-def login(body: LoginIn, s: SessionDep):
-    user = s.scalar(select(User).where(User.username == body.username))
-    if not user or not verify_password(body.password, user.password_hash):
+async def login(body: LoginIn, request: Request, s: SessionDep):
+    """로그인. 같은 아이디로 5번 연속 실패하면 15분 잠금, 같은 IP에서 1분에 20번 넘게 시도하면 잠시 막음 (lockout.py)"""
+    r, ip, username = request.app.state.redis, _client_ip(request), body.username
+    try:
+        await lockout.check(r, username, ip)
+    except ApiError as e:
+        reason = "locked" if e.code == "LOGIN_LOCKED" else "rate_limited"
+        await asyncio.to_thread(lockout.record, s, username, None, ip, False, reason)
+        raise
+    user = await asyncio.to_thread(_verify, s, username, body.password)  # PBKDF2는 오래 걸려서 스레드에서
+    if user is None:
+        await asyncio.to_thread(lockout.record, s, username, None, ip, False, "bad_password")
+        locked = await lockout.failed(r, username)
+        if locked:
+            raise ApiError(429, "LOGIN_LOCKED",
+                           f"로그인에 {lockout.MAX_FAILURES}번 실패해 계정을 잠시 잠갔어요. "
+                           f"{lockout.LOCK_SECONDS // 60}분 뒤 다시 시도해 주세요", retry_after=locked)
         raise HTTPException(401, "아이디 또는 비밀번호가 올바르지 않습니다")
+    await asyncio.to_thread(lockout.record, s, username, user.id, ip, True, "ok")
+    await lockout.succeeded(r, username)
     return _token_response(user)
 
 
