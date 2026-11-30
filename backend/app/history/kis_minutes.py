@@ -26,6 +26,7 @@ class KisMinuteClient:
         self._fundamentals_cache: dict[str, tuple[float, dict]] = {}
         self._index_cache: tuple[float, list[dict]] | None = None
         self._overseas_cache: dict[str, tuple[float, dict]] = {}
+        self._overseas_daily_cache: dict[str, tuple[float, list[dict]]] = {}
         self.redis = redis
 
     @property
@@ -260,6 +261,56 @@ class KisMinuteClient:
         }
         self._overseas_cache[key] = (time.monotonic() + 30, result)
         return dict(result)
+
+    async def overseas_daily(self, symbol: str, exchange: str = "NAS") -> list[dict]:
+        """한국투자 해외주식 최근 일봉을 오래된 날짜부터 반환한다."""
+        if not self.enabled:
+            return []
+        key = f"{exchange}:{symbol}"
+        cached = self._overseas_daily_cache.get(key)
+        if cached and cached[0] > time.monotonic():
+            return list(cached[1])
+        token = await self._access_token()
+        try:
+            response = await self.client.get(
+                "/uapi/overseas-price/v1/quotations/dailyprice",
+                headers={
+                    "authorization": f"Bearer {token}",
+                    "appkey": self.app_key,
+                    "appsecret": self.app_secret,
+                    "tr_id": "HHDFS76240000",
+                    "custtype": "P",
+                },
+                params={"AUTH": "", "EXCD": exchange, "SYMB": symbol, "GUBN": "0", "BYMD": "", "MODP": "1"},
+            )
+            response.raise_for_status()
+            payload = response.json()
+        except (httpx.HTTPError, ValueError) as exc:
+            raise KisMinuteError(f"한국투자 해외주식 일봉 조회 실패: {exc}") from exc
+        if str(payload.get("rt_cd")) != "0":
+            raise KisMinuteError(payload.get("msg1") or "한국투자 해외주식 일봉 응답 오류")
+        rows = []
+        for raw in payload.get("output2") or []:
+            date_value = str(raw.get("xymd") or raw.get("stck_bsop_date") or "")
+            if len(date_value) != 8:
+                continue
+            try:
+                rows.append(
+                    {
+                        "date": f"{date_value[:4]}-{date_value[4:6]}-{date_value[6:]}",
+                        "open": float(raw.get("open") or 0),
+                        "high": float(raw.get("high") or 0),
+                        "low": float(raw.get("low") or 0),
+                        "close": float(raw.get("clos") or raw.get("last") or 0),
+                        "volume": int(float(raw.get("tvol") or 0)),
+                    }
+                )
+            except (TypeError, ValueError):
+                continue
+        rows = [row for row in rows if row["close"] > 0]
+        rows.sort(key=lambda row: row["date"])
+        self._overseas_daily_cache[key] = (time.monotonic() + 600, rows)
+        return list(rows)
 
     def cached_quote(self, symbol: str) -> dict | None:
         """이미 받아 둔 분봉이 있으면 지금 재생 위치의 시세 (API를 새로 부르지 않음, 종목 목록 표시용)"""

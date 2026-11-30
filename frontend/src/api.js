@@ -108,6 +108,11 @@ export const api = {
   deletePriceAlert: (id) => request(`/price-alerts/${id}`, { method: 'DELETE' }),
   stockDaily: (code, limit = 120) => request(`/stocks/${code}/daily?limit=${limit}`),
   overseasOverview: () => request('/overseas/overview'),
+  overseasAccount: () => request('/overseas/account'),
+  overseasOrder: (symbol, side, quantity) =>
+    request('/overseas/orders', { method: 'POST', body: JSON.stringify({ symbol, side, quantity }) }),
+  overseasReset: () => request('/overseas/account/reset', { method: 'POST' }),
+  overseasChart: (symbol) => request(`/overseas/chart/${symbol}`),
   history: (symbol, start, end) => request(`/history/${symbol}?start=${start}&end=${end}`),
   historyEvents: (symbol, start, end) => {
     const query = new URLSearchParams()
