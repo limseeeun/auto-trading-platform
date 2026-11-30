@@ -25,6 +25,7 @@ class KisMinuteClient:
         self._cache: dict[str, tuple[float, list[dict]]] = {}
         self._fundamentals_cache: dict[str, tuple[float, dict]] = {}
         self._index_cache: tuple[float, list[dict]] | None = None
+        self._overseas_cache: dict[str, tuple[float, dict]] = {}
         self.redis = redis
 
     @property
@@ -205,6 +206,60 @@ class KisMinuteClient:
         rows.sort(key=lambda row: row["date"])
         self._index_cache = (time.monotonic() + 600, rows)
         return list(rows)
+
+    async def overseas_quote(self, symbol: str, exchange: str = "NAS") -> dict | None:
+        """한국투자 해외주식 현재체결가(지연 시세)를 조회한다."""
+        if not self.enabled:
+            return None
+        key = f"{exchange}:{symbol}"
+        cached = self._overseas_cache.get(key)
+        if cached and cached[0] > time.monotonic():
+            return dict(cached[1])
+        token = await self._access_token()
+        try:
+            response = await self.client.get(
+                "/uapi/overseas-price/v1/quotations/price",
+                headers={
+                    "authorization": f"Bearer {token}",
+                    "appkey": self.app_key,
+                    "appsecret": self.app_secret,
+                    "tr_id": "HHDFS00000300",
+                    "custtype": "P",
+                },
+                params={"AUTH": "", "EXCD": exchange, "SYMB": symbol},
+            )
+            response.raise_for_status()
+            payload = response.json()
+        except (httpx.HTTPError, ValueError) as exc:
+            raise KisMinuteError(f"한국투자 해외주식 조회 실패: {exc}") from exc
+        if str(payload.get("rt_cd")) != "0":
+            raise KisMinuteError(payload.get("msg1") or "한국투자 해외주식 응답 오류")
+        raw = payload.get("output") or {}
+
+        def number(*keys: str) -> float:
+            for name in keys:
+                try:
+                    value = str(raw.get(name) or "").replace(",", "").strip()
+                    if value:
+                        return float(value)
+                except (TypeError, ValueError):
+                    continue
+            return 0.0
+
+        result = {
+            "symbol": symbol,
+            "exchange": exchange,
+            "price": number("last", "ovrs_nmix_prpr"),
+            "change": number("diff", "ovrs_nmix_prdy_vrss"),
+            "change_pct": number("rate", "prdy_ctrt"),
+            "open": number("open"),
+            "high": number("high"),
+            "low": number("low"),
+            "volume": int(number("tvol", "acml_vol")),
+            "source": "kis_delayed",
+        }
+        self._overseas_cache[key] = (time.monotonic() + 30, result)
+        return dict(result)
 
     def cached_quote(self, symbol: str) -> dict | None:
         """이미 받아 둔 분봉이 있으면 지금 재생 위치의 시세 (API를 새로 부르지 않음, 종목 목록 표시용)"""

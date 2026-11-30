@@ -107,6 +107,7 @@ export const api = {
   createPriceAlert: (body) => request('/price-alerts', { method: 'POST', body: JSON.stringify(body) }),
   deletePriceAlert: (id) => request(`/price-alerts/${id}`, { method: 'DELETE' }),
   stockDaily: (code, limit = 120) => request(`/stocks/${code}/daily?limit=${limit}`),
+  overseasOverview: () => request('/overseas/overview'),
   history: (symbol, start, end) => request(`/history/${symbol}?start=${start}&end=${end}`),
   historyEvents: (symbol, start, end) => {
     const query = new URLSearchParams()

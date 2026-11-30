@@ -1,10 +1,13 @@
 import { useEffect, useState } from 'react'
 import { api } from '../../api.js'
+import MarketTabs from '../overseas/MarketTabs.jsx'
+import OverseasPage from '../overseas/OverseasPage.jsx'
 import Backtest from './Backtest.jsx'
 import ManualTrading from './ManualTrading.jsx'
 
 export default function TimeMachinePage() {
   const [mode, setMode] = useState('manual')
+  const [market, setMarket] = useState('domestic')
   const [symbols, setSymbols] = useState(null)
 
   useEffect(() => {
@@ -17,6 +20,17 @@ export default function TimeMachinePage() {
 
   return (
     <div className="tm-page">
+      <div className="tm-market-row">
+        <div>
+          <span className="mode-kicker">과거시장 선택</span>
+          <h2>타임머신</h2>
+        </div>
+        <MarketTabs market={market} onChange={setMarket} />
+      </div>
+      {market === 'overseas' ? (
+        <OverseasPage context="timemachine" />
+      ) : (
+        <>
       <div className="tm-top">
         <div className="seg">
           <button className={mode === 'manual' ? 'on' : ''} onClick={() => setMode('manual')}>
@@ -46,6 +60,8 @@ export default function TimeMachinePage() {
         <ManualTrading symbols={symbols} />
       ) : (
         <Backtest symbols={symbols} />
+      )}
+        </>
       )}
     </div>
   )

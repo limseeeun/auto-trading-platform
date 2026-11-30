@@ -7,7 +7,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app import db
-from app.api import auth, edu, health, market, price_alerts, stocks, strategies, timemachine, trading, ws
+from app.api import auth, edu, health, market, overseas, price_alerts, stocks, strategies, timemachine, trading, ws
 from app.auth import security, vault
 from app.core.config import settings
 from app.history.kis_minutes import KisMinuteClient
@@ -109,6 +109,7 @@ app.include_router(edu.router)
 app.include_router(health.router)
 app.include_router(market.router)
 app.include_router(stocks.router)
+app.include_router(overseas.router)
 app.include_router(price_alerts.router)
 app.include_router(strategies.router)
 app.include_router(timemachine.router)
