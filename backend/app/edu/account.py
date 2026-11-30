@@ -10,6 +10,7 @@
 - 거래 기록에 직접 주문 / 자동매매(전략 이름) 구분, 전략별 통계 (거래 수·실현손익·승률)
 """
 
+import math
 from datetime import date, datetime, time, timedelta, timezone
 
 from sqlalchemy import delete, select
@@ -27,14 +28,24 @@ class OrderRejected(ValueError):
     pass
 
 
-def realized_pnl(avg_price: float, price: float, quantity: int, sell_fee: float) -> int:
+def won(amount: float) -> int:
+    """원 단위 정수로 반올림 (0.5는 올림). 파이썬 round()는 0.5를 짝수 쪽으로 보내서 쓰지 않는다"""
+    return math.floor(amount + 0.5)
+
+
+def fee_of(amount: float) -> int:
+    """거래 금액의 수수료 (원 단위)"""
+    return won(amount * FEE_PCT / 100)
+
+
+def realized_pnl(avg_price: float, price: int, quantity: int, sell_fee: int) -> int:
     """매도 실현손익 = 매도 금액 − 매도 수수료 − (매입 금액 + 매수 수수료)
 
     평균 단가에는 수수료가 들어 있지 않으므로, 판 수량만큼의 매수 수수료를 평균 단가 기준으로 계산해 뺀다.
     (매수할 때마다 원 단위로 반올림한 실제 수수료와는 1원 안팎 차이가 날 수 있다)
     """
     buy_fee = avg_price * quantity * FEE_PCT / 100
-    return round((price - avg_price) * quantity - sell_fee - buy_fee)
+    return won((price - avg_price) * quantity - sell_fee - buy_fee)
 
 
 def get_or_create(s: Session, user_id: int) -> EduAccount:
@@ -46,8 +57,8 @@ def get_or_create(s: Session, user_id: int) -> EduAccount:
     return acc
 
 
-def buy_cost(price: float, quantity: int) -> float:
-    return price * quantity + round(price * quantity * FEE_PCT / 100)
+def buy_cost(price: int, quantity: int) -> int:
+    return price * quantity + fee_of(price * quantity)
 
 
 def open_orders(s: Session, user_id: int, symbol: str | None = None) -> list[EduOpenOrder]:
@@ -57,7 +68,7 @@ def open_orders(s: Session, user_id: int, symbol: str | None = None) -> list[Edu
     return list(s.scalars(q.order_by(EduOpenOrder.id)))
 
 
-def reserved_cash(s: Session, user_id: int) -> float:
+def reserved_cash(s: Session, user_id: int) -> int:
     return sum(buy_cost(o.price, o.quantity) for o in open_orders(s, user_id) if o.side == "buy")
 
 
@@ -82,11 +93,12 @@ def place_order(
     """
     if quantity <= 0:
         raise OrderRejected("수량은 1주 이상이어야 해요")
+    price = won(price)  # 시세가 소수로 들어와도 체결가는 원 단위
     if price <= 0:
         raise OrderRejected("현재가를 알 수 없어요. 잠시 후 다시 시도해 주세요")
     acc = get_or_create(s, user_id)
     pos = s.scalar(select(EduPosition).where(EduPosition.user_id == user_id, EduPosition.symbol == symbol))
-    fee = round(price * quantity * FEE_PCT / 100)
+    fee = fee_of(price * quantity)
     pnl = None
 
     if side == "buy":
@@ -151,6 +163,7 @@ def place_limit_order(
     if not orderbook.is_valid_price(limit, tick):
         unit = tick or (orderbook.tick_size(limit) if limit > 0 else 1)
         raise OrderRejected(f"주문 가격은 호가 단위({unit:,}원)에 맞춰야 해요")
+    limit = int(limit)  # 호가 단위 검사를 통과했으니 정수
     if market_price > 0 and (limit >= market_price if side == "buy" else limit <= market_price):
         # 더 좋은 가격에 바로 살·팔 수 있으면 지금 가격으로 체결 (실제 거래소와 같은 방식)
         return place_order(s, user_id, symbol, side, quantity, market_price), None
@@ -290,7 +303,7 @@ def strategy_stats(s: Session, user_id: int) -> list[dict]:
     for strategy_id, side, pnl in s.execute(
         select(EduTrade.strategy_id, EduTrade.side, EduTrade.realized_pnl).where(EduTrade.user_id == user_id)
     ):
-        g = groups.setdefault(strategy_id, {"trades": 0, "buys": 0, "sells": 0, "wins": 0, "realized_pnl": 0.0})
+        g = groups.setdefault(strategy_id, {"trades": 0, "buys": 0, "sells": 0, "wins": 0, "realized_pnl": 0})
         g["trades"] += 1
         if side == "buy":
             g["buys"] += 1
@@ -305,7 +318,7 @@ def strategy_stats(s: Session, user_id: int) -> list[dict]:
             "name": "직접 주문" if k is None else names.get(k, "삭제된 전략"),
             "auto": k is not None,
             **g,
-            "realized_pnl": round(g["realized_pnl"]),
+            "realized_pnl": g["realized_pnl"],
             "win_rate": round(g["wins"] / g["sells"] * 100, 1) if g["sells"] else None,
         }
         for k, g in groups.items()
@@ -325,12 +338,12 @@ def snapshot(s: Session, user_id: int, prices: dict[str, dict]) -> dict:
                 "symbol": p.symbol,
                 "name": prices.get(p.symbol, {}).get("name", p.symbol),
                 "quantity": p.quantity,
-                "avg_price": round(p.avg_price),
+                "avg_price": won(p.avg_price),
                 "price": now,
                 "price_source": prices.get(p.symbol, {}).get("source", "fallback"),
                 "price_date": prices.get(p.symbol, {}).get("price_date"),
-                "value": round(value),
-                "pnl": round((now - p.avg_price) * p.quantity),
+                "value": won(value),
+                "pnl": won((now - p.avg_price) * p.quantity),
                 "return_pct": round((now / p.avg_price - 1) * 100, 2),
             }
         )
@@ -346,8 +359,8 @@ def snapshot(s: Session, user_id: int, prices: dict[str, dict]) -> dict:
         x["sellable"] = x["quantity"] - sum(o.quantity for o in pending if o.side == "sell" and o.symbol == x["symbol"])
     return {
         "initial_cash": acc.initial_cash,
-        "cash": round(acc.cash),
-        "available_cash": round(acc.cash - locked_cash),  # 미체결 매수에 묶인 현금을 뺀 주문 가능 금액
+        "cash": acc.cash,
+        "available_cash": acc.cash - locked_cash,  # 미체결 매수에 묶인 현금을 뺀 주문 가능 금액
         "open_orders": [
             {
                 "id": o.id,
@@ -361,9 +374,9 @@ def snapshot(s: Session, user_id: int, prices: dict[str, dict]) -> dict:
             for o in pending
         ],
         "stock_value": stock_value,
-        "equity": round(equity),
+        "equity": equity,
         "return_pct": round((equity / acc.initial_cash - 1) * 100, 2),
-        "realized_pnl": round(sum(x or 0 for x in realized)),
+        "realized_pnl": sum(x or 0 for x in realized),
         "positions": positions,
         "trades": trade_rows(s, trades, {code: quote.get("name", code) for code, quote in prices.items()}),
         "strategy_stats": strategy_stats(s, user_id),
