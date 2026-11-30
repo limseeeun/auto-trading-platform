@@ -11,6 +11,7 @@ import {
 import { api } from '../../api.js'
 import { fmtNum, fmtWon } from '../../format.js'
 import { useKillSwitch } from '../common/killSwitch.js'
+import ConfirmDialog from '../common/ConfirmDialog.jsx'
 import { apiErrorText } from '../common/orderErrors.js'
 import { ActivationForm, EnvPicker, RiskLimitsFields, useLiveActivation, useSettingsForm } from './KiwoomSettingsParts.jsx'
 import {
@@ -222,6 +223,7 @@ function KeyStep({ settings, note, onChange }) {
   const [appSecret, setAppSecret] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
+  const [askDelete, setAskDelete] = useState(false)
   const key = serverKey(settings)
   const env = settings.env
 
@@ -241,13 +243,13 @@ function KeyStep({ settings, note, onChange }) {
   }
 
   const remove = async () => {
-    if (!window.confirm(`${KEY_LABEL[env]} 키를 지울까요? 실거래가 켜져 있으면 꺼져요`)) return
     setBusy(true)
     setError(null)
     try {
       onChange(await api.kwDeleteKey(env))
+      setAskDelete(false)
     } catch (e) {
-      setError(apiErrorText(e))
+      setError(apiErrorText(e)) // 창 안에 보여 주고 창은 닫지 않는다
     } finally {
       setBusy(false)
     }
@@ -282,7 +284,11 @@ function KeyStep({ settings, note, onChange }) {
             <CircleCheck size={14} aria-hidden="true" />
             {ENV_LABEL[env]}에 쓸 키가 등록돼 있어요
           </p>
-          <button type="button" className="btn" disabled={busy} onClick={remove}>키 삭제</button>
+          <button type="button" className="btn" disabled={busy} onClick={() => (setError(null), setAskDelete(true))}>키 삭제</button>
+          <ConfirmDialog open={askDelete} title={`${KEY_LABEL[env]} 키 삭제`} tone="danger" confirmLabel="삭제"
+            busy={busy} error={error} onConfirm={remove} onCancel={() => setAskDelete(false)}>
+            <p>등록한 키를 지울까요? 실거래가 켜져 있으면 꺼지고, 다시 쓰려면 키를 새로 등록해야 해요</p>
+          </ConfirmDialog>
         </div>
       ) : (
         <form onSubmit={(e) => (e.preventDefault(), save())}>
