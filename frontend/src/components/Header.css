@@ -1,0 +1,88 @@
+/* ---------- 상단 헤더 ----------
+   한 줄 구성: [로고] [메뉴 4개] [시스템 상태 · 음성 알림 · 테마 · 사용자]
+   색은 모두 디자인 토큰이라 라이트·다크 모드를 자동으로 따라간다 */
+.topbar {
+  /* 화면 위 고정은 App의 .app-top(헤더 + 긴급 정지·시세 지연 띠)이 맡는다 */
+  position: relative; z-index: 20;
+  display: flex; align-items: center; gap: var(--space-5);
+  height: var(--header-h); padding: 0 var(--space-5);
+  background: var(--header-bg); backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--line);
+}
+
+/* 로고 */
+.topbar-brand {
+  display: flex; align-items: center; gap: 10px; padding: 0; border: none; background: none; cursor: pointer;
+  font: inherit; font-size: var(--fs-lg); font-weight: 800; letter-spacing: -0.02em; color: var(--text); white-space: nowrap;
+}
+.logo-mark { flex: none; }
+
+/* 메뉴 */
+.topbar-nav { display: flex; gap: var(--space-1); margin: 0 auto; }
+.topbar-nav button {
+  display: inline-flex; align-items: center; gap: var(--space-2); height: 40px; padding: 0 var(--space-4);
+  border: none; border-radius: var(--radius); background: none; cursor: pointer;
+  font: inherit; font-size: var(--fs-md); font-weight: 600; color: var(--muted); white-space: nowrap;
+  transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
+}
+.topbar-nav button:hover { color: var(--text); background: var(--card-2); }
+.topbar-nav button.on { color: var(--text); background: var(--accent-soft); }
+.topbar-nav button.on .lucide { color: var(--accent-text); }
+
+/* 오른쪽 버튼들 */
+.topbar-actions { display: flex; align-items: center; gap: var(--space-2); }
+.topbar-icon {
+  display: grid; place-items: center; width: 36px; height: 36px; flex: none; cursor: pointer;
+  border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); color: var(--muted);
+  transition: color var(--dur) var(--ease), border-color var(--dur) var(--ease);
+}
+.topbar-icon:hover { color: var(--text); border-color: var(--line-strong); }
+.topbar-icon.on { color: var(--accent-text); border-color: var(--accent); background: var(--accent-soft); }
+
+/* 긴급 정지 버튼: 다른 아이콘 버튼과 높이만 맞춘다 (색·동작은 common/KillSwitch.css) */
+.topbar-actions .btn.ks-btn { height: 36px; padding: 0 var(--space-3); white-space: nowrap; }
+
+/* 시스템 상태 */
+.status-menu { position: relative; }
+.status-btn {
+  display: inline-flex; align-items: center; gap: var(--space-2); height: 36px; padding: 0 var(--space-3); cursor: pointer;
+  border: 1px solid var(--line); border-radius: var(--radius-pill); background: var(--card);
+  font: inherit; font-size: var(--fs-sm); color: var(--text-sub);
+}
+.status-btn i, .status-pop li i { width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--up); }
+.status-btn.ok i, .status-pop li.ok i { background: var(--ok); box-shadow: 0 0 6px var(--ok); }
+.status-btn.warn i { background: var(--warn); }
+.status-pop {
+  position: absolute; right: 0; top: calc(100% + 8px); width: 270px; padding: var(--space-3);
+  background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.25); animation: popIn var(--dur) var(--ease);
+}
+.status-pop-title { display: flex; align-items: center; gap: 6px; margin: 0 0 var(--space-2); font-size: var(--fs-sm); color: var(--muted); }
+.status-pop ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.status-pop li {
+  display: grid; grid-template-columns: 8px auto 1fr auto; align-items: center; gap: var(--space-2);
+  padding: 6px var(--space-2); border-radius: var(--radius-sm); font-size: var(--fs-sm);
+}
+.status-pop li:hover { background: var(--card-2); }
+.status-pop li span { color: var(--muted); }
+.status-pop li em { font-style: normal; color: var(--up); }
+.status-pop li.ok em { color: var(--ok); }
+@keyframes popIn { from { opacity: 0; transform: translateY(-4px); } }
+
+/* 사용자 */
+.topbar-user { display: flex; align-items: center; gap: var(--space-2); margin-left: var(--space-1); padding-left: var(--space-3); border-left: 1px solid var(--line); }
+.avatar {
+  display: grid; place-items: center; width: 30px; height: 30px; flex: none; border-radius: 50%;
+  background: var(--accent-deep); color: var(--accent-text); font-size: var(--fs-sm); font-weight: 700;
+}
+.topbar-username { max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); color: var(--text-sub); }
+
+/* 좁은 화면: 서비스 이름·아이디 숨기기 → 메뉴 가로 스크롤 */
+@media (max-width: 1200px) {
+  .topbar-name, .topbar-username { display: none; }
+}
+@media (max-width: 900px) {
+  .topbar { gap: var(--space-2); padding: 0 var(--space-3); }
+  .topbar-nav { overflow-x: auto; }
+  .topbar-nav button { padding: 0 var(--space-3); }
+}
