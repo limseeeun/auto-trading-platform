@@ -113,6 +113,28 @@ def test_session_start_date_validation():
         tm.create(bars, "005930", "삼성전자", bars[10]["date"], 1_000_000)  # 워밍업 부족
 
 
+def test_overseas_session_uses_dollars_and_overseas_fee():
+    bars = [
+        {**b, "date": b["date"].isoformat()}
+        for b in generate_daily("AAPL", 200, date(2024, 1, 1), date(2024, 12, 31))
+    ]
+    st = tm.create(
+        bars,
+        "AAPL",
+        "Apple",
+        bars[80]["date"],
+        100_000,
+        fee_pct=0.25,
+        currency="USD",
+    )
+    price = bars[80]["close"]
+    tm.order(st, bars, "buy", 10)
+    view = tm.view(st, bars)
+    assert view["currency"] == "USD"
+    assert view["account"]["cash"] == round(100_000 - price * 10 * 1.0025, 2)
+    assert tm.finish(st, bars)["currency"] == "USD"
+
+
 # ---------- API ----------
 @pytest.fixture
 def client(sqlite_db, fake_redis, monkeypatch):

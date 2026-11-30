@@ -17,18 +17,30 @@ function addDays(iso, n) {
   return d.toISOString().slice(0, 10)
 }
 
-function Setup({ symbols, onStart }) {
+function Setup({ symbols, onStart, market = 'domestic' }) {
   const [symbol, setSymbol] = useState(symbols[0]?.symbol ?? '')
   const info = symbols.find((s) => s.symbol === symbol)
-  const min = info ? addDays(info.start, 100) : ''
-  const max = info ? addDays(info.end, -40) : ''
-  const [date, setDate] = useState('2024-06-03')
-  const [cash, setCash] = useState(10000000)
+  const [bounds, setBounds] = useState(null)
+  const min = info?.start ? addDays(info.start, 100) : bounds?.min ?? ''
+  const max = info?.end ? addDays(info.end, -40) : bounds?.max ?? ''
+  const [date, setDate] = useState(market === 'overseas' ? '' : '2024-06-03')
+  const [cash, setCash] = useState(market === 'overseas' ? 100000 : 10000000)
   const [err, setErr] = useState(null)
+
+  useEffect(() => {
+    if (market !== 'overseas' || !symbol) return
+    setBounds(null)
+    api.overseasChart(symbol).then((bars) => {
+      if (bars.length < 80) throw new Error('타임머신에 필요한 해외 일봉이 부족합니다')
+      const next = { min: bars[60].date, max: bars[bars.length - 20].date }
+      setBounds(next)
+      setDate(next.max)
+    }).catch((e) => setErr(e.message))
+  }, [market, symbol])
 
   const start = async () => {
     try {
-      onStart(await api.tmCreate({ symbol, start_date: date, initial_cash: Number(cash) }))
+      onStart(await api.tmCreate({ symbol, start_date: date, initial_cash: Number(cash), market }))
     } catch (e) {
       setErr(e.message)
     }
@@ -41,15 +53,15 @@ function Setup({ symbols, onStart }) {
       <div className="form-grid">
         <label>
           종목
-          <SymbolSearch symbols={symbols} value={symbol} onChange={setSymbol} />
+          <SymbolSearch symbols={symbols} value={symbol} onChange={setSymbol} market={market} />
         </label>
         <label>
           시작일
           <input type="date" value={date} min={min} max={max} onChange={(e) => setDate(e.target.value)} />
         </label>
         <label>
-          초기 자금(원)
-          <input type="number" step={1000000} value={cash} onChange={(e) => setCash(e.target.value)} />
+          초기 자금({market === 'overseas' ? '달러' : '원'})
+          <input type="number" step={market === 'overseas' ? 10000 : 1000000} value={cash} onChange={(e) => setCash(e.target.value)} />
         </label>
         <label>
           &nbsp;
@@ -89,7 +101,7 @@ function Result({ result, onRestart }) {
   )
 }
 
-export default function ManualTrading({ symbols }) {
+export default function ManualTrading({ symbols, market = 'domestic' }) {
   const [view, setView] = useState(null)
   const [result, setResult] = useState(null)
   const [qty, setQty] = useState(10)
@@ -133,12 +145,13 @@ export default function ManualTrading({ symbols }) {
     setResult(null)
   }
 
-  if (!view) return <Setup symbols={symbols} onStart={setView} />
+  if (!view) return <Setup symbols={symbols} onStart={setView} market={market} />
   if (result) return <Result result={result} onRestart={restart} />
 
   const a = view.account
-  const maxBuy = Math.floor(a.cash / (view.price * 1.00015))
+  const maxBuy = Math.floor(a.cash / (view.price * (market === 'overseas' ? 1.0025 : 1.00015)))
   const points = view.trades.map((t) => ({ date: t.date, side: t.side, price: t.price }))
+  const money = (value) => market === 'overseas' ? `$${fmtNum(value)}` : fmtWon(value)
 
   return (
     <div className="tm-play">
@@ -176,14 +189,14 @@ export default function ManualTrading({ symbols }) {
               <b className={`num ${pctClass(a.return_pct)}`}>{fmtPct(a.return_pct)}</b>
             </div>
             <div className="kv">
-              <span>평가 자산</span><b className="num">{fmtWon(a.equity)}</b>
-              <span>현금</span><b className="num">{fmtWon(a.cash)}</b>
+              <span>평가 자산</span><b className="num">{money(a.equity)}</b>
+              <span>현금</span><b className="num">{money(a.cash)}</b>
               <span>보유</span>
               <b className="num">
                 {a.qty}주 {a.qty > 0 && <small className={pctClass(a.unrealized_pct)}>({fmtPct(a.unrealized_pct)})</small>}
               </b>
-              <span>평균 단가</span><b className="num">{a.qty ? fmtWon(a.avg_price) : '-'}</b>
-              <span>오늘 종가</span><b className="num">{fmtWon(view.price)}</b>
+              <span>평균 단가</span><b className="num">{a.qty ? money(a.avg_price) : '-'}</b>
+              <span>오늘 종가</span><b className="num">{money(view.price)}</b>
             </div>
           </section>
 
@@ -219,7 +232,7 @@ export default function ManualTrading({ symbols }) {
                         <td className="muted num">{t.date}</td>
                         <td className={t.side === 'buy' ? 'up' : 'down'}>{t.side === 'buy' ? '매수' : '매도'}</td>
                         <td className="r num">{t.quantity}주</td>
-                        <td className="r num">{fmtNum(t.price)}</td>
+                        <td className="r num">{money(t.price)}</td>
                         <td className={`r num ${pctClass(t.return_pct)}`}>{t.return_pct == null ? '' : fmtPct(t.return_pct)}</td>
                       </tr>
                     ))}

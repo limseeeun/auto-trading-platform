@@ -19,6 +19,7 @@ from app.history.external_events import fetch_disclosure_preview, load_external_
 from app.history.public_data import PublicDataError
 from app.history.service import SEED_START, load_bars, seed_symbol, symbols_summary, sync_public_bars
 from app.market.sources import DEFAULT_SYMBOLS, MOCK_START_PRICE
+from app.overseas.master import OverseasMaster
 from app.stocks.service import StockNotFound
 from app.strategy.indicators import chart_series, clean
 from app.strategy.schemas import Condition
@@ -28,6 +29,7 @@ from app.timemachine.review import ReviewConfig, review
 router = APIRouter(tags=["time-machine"])
 SessionDep = Annotated[Session, Depends(get_session)]
 TTL = 24 * 3600
+overseas_master = OverseasMaster()
 
 
 def _bars_or_404(s: Session, symbol: str) -> list[dict]:
@@ -199,10 +201,14 @@ async def _anomaly_marks(chart: list[dict]) -> list[dict]:
 async def _view(st: dict, bars: list[dict]) -> dict:
     v = tm.view(st, bars)
     v["anomalies"] = await _anomaly_marks(v["chart"])
-    v["events"] = await _events(
-        st["symbol"],
-        date.fromisoformat(v["chart"][0]["date"]),
-        date.fromisoformat(v["date"]),
+    v["events"] = (
+        []
+        if st.get("market") == "overseas"
+        else await _events(
+            st["symbol"],
+            date.fromisoformat(v["chart"][0]["date"]),
+            date.fromisoformat(v["date"]),
+        )
     )
     return v
 
@@ -211,6 +217,7 @@ class SessionIn(BaseModel):
     symbol: str
     start_date: date
     initial_cash: float = Field(default=10_000_000, gt=0)
+    market: Literal["domestic", "overseas"] = "domestic"
 
 
 class StepIn(BaseModel):
@@ -224,28 +231,55 @@ class OrderIn(BaseModel):
 
 @router.post("/timemachine/sessions", status_code=201)
 async def create_session(body: SessionIn, request: Request, s: SessionDep, user: CurrentUser):
-    await _refresh_history(request, s, body.symbol, SEED_START, date.today())
-    bars = _bars_or_404(s, body.symbol)
-    try:
+    if body.market == "overseas":
+        meta = await overseas_master.get(body.symbol)
+        if meta is None:
+            raise HTTPException(404, "해외 종목을 찾을 수 없습니다")
+        try:
+            bars = await request.app.state.kis_minutes.overseas_daily(body.symbol, meta["exchange"])
+        except Exception as exc:
+            raise HTTPException(502, "해외 과거 시세를 불러오지 못했습니다") from exc
+        if not bars:
+            raise HTTPException(404, "해외 과거 시세가 없습니다")
+        name = meta["name"]
+    else:
+        await _refresh_history(request, s, body.symbol, SEED_START, date.today())
+        bars = _bars_or_404(s, body.symbol)
         name = await _name(request, body.symbol)
-        st = tm.create(bars, body.symbol, name, body.start_date.isoformat(), body.initial_cash)
+    try:
+        st = tm.create(
+            bars,
+            body.symbol,
+            name,
+            body.start_date.isoformat(),
+            body.initial_cash,
+            fee_pct=0.25 if body.market == "overseas" else tm.FEE_PCT,
+            currency="USD" if body.market == "overseas" else "KRW",
+        )
     except tm.SessionError as e:
         raise HTTPException(422, str(e)) from e
     st["user_id"] = user["id"]
+    st["market"] = body.market
+    if body.market == "overseas":
+        st["bars"] = bars
     await _save(request, st)
     return await _view(st, bars)
+
+
+def _session_bars(s: SessionDep, st: dict) -> list[dict]:
+    return st.get("bars") if st.get("market") == "overseas" else _bars_or_404(s, st["symbol"])
 
 
 @router.get("/timemachine/sessions/{sid}")
 async def get_session_view(sid: str, request: Request, s: SessionDep, user: CurrentUser):
     st = await _load(request, sid, user)
-    return await _view(st, _bars_or_404(s, st["symbol"]))
+    return await _view(st, _session_bars(s, st))
 
 
 @router.post("/timemachine/sessions/{sid}/step")
 async def step_session(sid: str, body: StepIn, request: Request, s: SessionDep, user: CurrentUser):
     st = await _load(request, sid, user)
-    bars = _bars_or_404(s, st["symbol"])
+    bars = _session_bars(s, st)
     try:
         tm.step(st, bars, body.days)
     except tm.SessionError as e:
@@ -257,7 +291,7 @@ async def step_session(sid: str, body: StepIn, request: Request, s: SessionDep, 
 @router.post("/timemachine/sessions/{sid}/order")
 async def order_session(sid: str, body: OrderIn, request: Request, s: SessionDep, user: CurrentUser):
     st = await _load(request, sid, user)
-    bars = _bars_or_404(s, st["symbol"])
+    bars = _session_bars(s, st)
     try:
         tm.order(st, bars, body.side, body.quantity)
     except tm.SessionError as e:
@@ -269,7 +303,7 @@ async def order_session(sid: str, body: OrderIn, request: Request, s: SessionDep
 @router.post("/timemachine/sessions/{sid}/finish")
 async def finish_session(sid: str, request: Request, s: SessionDep, user: CurrentUser):
     st = await _load(request, sid, user)
-    bars = _bars_or_404(s, st["symbol"])
+    bars = _session_bars(s, st)
     result = tm.finish(st, bars)
     await _save(request, st)
     result["review"] = await _review(st, bars)  # 거래 복기 리포트 (GET .../review 와 같은 내용)
@@ -281,7 +315,11 @@ async def _review(st: dict, bars: list[dict], cfg: ReviewConfig | None = None) -
     """세션의 매매 기록을 그 시점까지의 일봉·공시로 분석한다 (미래 시세는 쓰지 않음)"""
     start = bars[st["start_index"]]["date"]
     end = bars[st["cursor"]]["date"]
-    events = await _events(st["symbol"], date.fromisoformat(start) - timedelta(days=7), date.fromisoformat(end))
+    events = (
+        []
+        if st.get("market") == "overseas"
+        else await _events(st["symbol"], date.fromisoformat(start) - timedelta(days=7), date.fromisoformat(end))
+    )
     result = review(st["trades"], bars, events, st["initial_cash"], end_date=end, cfg=cfg)
     result.update(session_id=st["id"], symbol=st["symbol"], name=st["name"], period={"start": start, "end": end})
     return result
@@ -301,6 +339,6 @@ async def review_session(
     진행 중인 세션도 지금 날짜까지의 매매로 분석한다. 손절선·집중 기준은 쿼리로 바꿀 수 있다.
     """
     st = await _load(request, sid, user)
-    bars = _bars_or_404(s, st["symbol"])
+    bars = _session_bars(s, st)
     cfg = ReviewConfig(stop_loss_pct=stop_loss_pct, concentration_pct=concentration_pct)
     return await _review(st, bars, cfg)
