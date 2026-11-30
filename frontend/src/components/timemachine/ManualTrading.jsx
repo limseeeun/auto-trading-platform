@@ -3,6 +3,7 @@ import { api } from '../../api.js'
 import { fmtNum, fmtPct, fmtWon, pctClass } from '../../format.js'
 import DailyChart, { EquityChart } from './DailyChart.jsx'
 import MarketEvents from './MarketEvents.jsx'
+import { periodLabel, sessionRange } from './overseasRange.js'
 import SymbolSearch from './SymbolSearch.jsx'
 
 const SPEEDS = [
@@ -30,11 +31,12 @@ function Setup({ symbols, onStart, market = 'domestic' }) {
   useEffect(() => {
     if (market !== 'overseas' || !symbol) return
     setBounds(null)
-    api.overseasChart(symbol).then((bars) => {
-      if (bars.length < 80) throw new Error('타임머신에 필요한 해외 일봉이 부족합니다')
-      const next = { min: bars[60].date, max: bars[bars.length - 20].date }
-      setBounds(next)
-      setDate(next.max)
+    setErr(null)
+    api.overseasHistory(symbol).then((bars) => {
+      const next = sessionRange(bars)
+      if (!next) throw new Error('타임머신에 필요한 해외 일봉이 부족합니다')
+      setBounds({ ...next, period: periodLabel(bars) })
+      setDate(next.start)
     }).catch((e) => setErr(e.message))
   }, [market, symbol])
 
@@ -68,6 +70,9 @@ function Setup({ symbols, onStart, market = 'domestic' }) {
           <button className="btn btn-primary" onClick={start}>타임머신 출발</button>
         </label>
       </div>
+      {market === 'overseas' && bounds?.period && (
+        <p className="muted small">실제 일봉 {bounds.period} · 시작일은 {bounds.min} ~ {bounds.max} 사이에서 고를 수 있어요</p>
+      )}
       {err && <p className="msg-err">{err}</p>}
     </div>
   )

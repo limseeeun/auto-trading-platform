@@ -4,10 +4,14 @@
 이동시키므로 여러 사용자가 같은 재생 시세로 안전하게 가상 매매할 수 있다.
 """
 
+import asyncio
 import time
 from datetime import date, timedelta
 
 import httpx
+
+OVERSEAS_DAILY_PAGE = 100  # 한국투자 해외주식 기간별시세가 한 번에 주는 최대 일봉 수
+OVERSEAS_DAILY_MAX_PAGES = 12  # 한 종목에 이어서 조회하는 최대 횟수 (약 4년 반)
 
 
 class KisMinuteError(RuntimeError):
@@ -26,7 +30,10 @@ class KisMinuteClient:
         self._fundamentals_cache: dict[str, tuple[float, dict]] = {}
         self._index_cache: tuple[float, list[dict]] | None = None
         self._overseas_cache: dict[str, tuple[float, dict]] = {}
-        self._overseas_daily_cache: dict[str, tuple[float, list[dict]]] = {}
+        self._overseas_daily_cache: dict[str, dict] = {}
+        self._overseas_daily_locks: dict[str, asyncio.Lock] = {}
+        self.overseas_page_pause = 0.1  # 이어서 조회할 때 호출 사이 간격(초). 초당 호출 제한을 넘지 않게 한다
+        self.overseas_retry_pause = 1.0  # 이어서 조회하다 실패했을 때 한 번 더 시도하기 전 대기(초)
         self.redis = redis
 
     @property
@@ -262,14 +269,73 @@ class KisMinuteClient:
         self._overseas_cache[key] = (time.monotonic() + 30, result)
         return dict(result)
 
-    async def overseas_daily(self, symbol: str, exchange: str = "NAS") -> list[dict]:
-        """한국투자 해외주식 최근 일봉을 오래된 날짜부터 반환한다."""
+    async def overseas_daily(self, symbol: str, exchange: str = "NAS", since: date | None = None) -> list[dict]:
+        """한국투자 해외주식 일봉을 오래된 날짜부터 반환한다.
+
+        since가 없으면 최근 약 100거래일(1회 조회)만 반환한다.
+        since가 있으면 그 날짜가 포함될 때까지 과거로 이어서 조회하고, 그 날짜 이후 일봉을 반환한다.
+        """
         if not self.enabled:
             return []
         key = f"{exchange}:{symbol}"
-        cached = self._overseas_daily_cache.get(key)
-        if cached and cached[0] > time.monotonic():
-            return list(cached[1])
+        lock = self._overseas_daily_locks.setdefault(key, asyncio.Lock())
+        async with lock:  # 같은 종목을 동시에 요청해도 이어 조회는 한 번만 한다
+            entry = self._overseas_daily_cache.get(key)
+            if not entry or entry["expires"] <= time.monotonic() or not self._covers(entry, since):
+                entry = await self._load_overseas_daily(symbol, exchange, since)
+                self._overseas_daily_cache[key] = entry
+        rows = entry["rows"]
+        if since is None:
+            return list(rows[-OVERSEAS_DAILY_PAGE:])
+        floor = since.isoformat()
+        return [row for row in rows if row["date"] >= floor]
+
+    @staticmethod
+    def _covers(entry: dict, since: date | None) -> bool:
+        """보관 중인 일봉이 요청한 기간을 이미 포함하는지"""
+        if since is None or entry["exhausted"]:
+            return True
+        return entry["since"] is not None and entry["since"] <= since
+
+    async def _load_overseas_daily(self, symbol: str, exchange: str, since: date | None) -> dict:
+        by_date: dict[str, dict] = {}
+        floor = since.isoformat() if since else None
+        until = ""
+        exhausted = False  # 더 과거 일봉이 없음 (상장일까지 모두 받음)
+        partial = False  # 이어 조회 도중 실패해서 받은 데까지만 사용
+        for page in range(OVERSEAS_DAILY_MAX_PAGES if since else 1):
+            if page:
+                await asyncio.sleep(self.overseas_page_pause)
+            try:
+                rows = await self._overseas_daily_page(symbol, exchange, until)
+            except KisMinuteError:
+                if page == 0:
+                    raise
+                await asyncio.sleep(self.overseas_retry_pause)
+                try:
+                    rows = await self._overseas_daily_page(symbol, exchange, until)
+                except KisMinuteError:
+                    partial = True
+                    break
+            fresh = [row for row in rows if row["date"] not in by_date]
+            if not fresh:
+                exhausted = True
+                break
+            by_date.update((row["date"], row) for row in fresh)
+            oldest = min(row["date"] for row in fresh)
+            if floor is None or oldest <= floor:
+                break
+            until = (date.fromisoformat(oldest) - timedelta(days=1)).strftime("%Y%m%d")
+        return {
+            # 도중에 실패한 결과는 1분만 보관해서 곧 다시 시도한다
+            "expires": time.monotonic() + (60 if partial else 600),
+            "rows": sorted(by_date.values(), key=lambda row: row["date"]),
+            "since": since,
+            "exhausted": exhausted,
+        }
+
+    async def _overseas_daily_page(self, symbol: str, exchange: str, until: str = "") -> list[dict]:
+        """해외주식 기간별시세 1회 조회. until(YYYYMMDD)까지의 일봉 최대 100개, 비우면 가장 최근 일봉."""
         token = await self._access_token()
         try:
             response = await self.client.get(
@@ -281,7 +347,7 @@ class KisMinuteClient:
                     "tr_id": "HHDFS76240000",
                     "custtype": "P",
                 },
-                params={"AUTH": "", "EXCD": exchange, "SYMB": symbol, "GUBN": "0", "BYMD": "", "MODP": "1"},
+                params={"AUTH": "", "EXCD": exchange, "SYMB": symbol, "GUBN": "0", "BYMD": until, "MODP": "1"},
             )
             response.raise_for_status()
             payload = response.json()
@@ -295,9 +361,10 @@ class KisMinuteClient:
             if len(date_value) != 8:
                 continue
             try:
+                day = date.fromisoformat(f"{date_value[:4]}-{date_value[4:6]}-{date_value[6:]}")
                 rows.append(
                     {
-                        "date": f"{date_value[:4]}-{date_value[4:6]}-{date_value[6:]}",
+                        "date": day.isoformat(),
                         "open": float(raw.get("open") or 0),
                         "high": float(raw.get("high") or 0),
                         "low": float(raw.get("low") or 0),
@@ -307,10 +374,7 @@ class KisMinuteClient:
                 )
             except (TypeError, ValueError):
                 continue
-        rows = [row for row in rows if row["close"] > 0]
-        rows.sort(key=lambda row: row["date"])
-        self._overseas_daily_cache[key] = (time.monotonic() + 600, rows)
-        return list(rows)
+        return [row for row in rows if row["close"] > 0]
 
     def cached_quote(self, symbol: str) -> dict | None:
         """이미 받아 둔 분봉이 있으면 지금 재생 위치의 시세 (API를 새로 부르지 않음, 종목 목록 표시용)"""

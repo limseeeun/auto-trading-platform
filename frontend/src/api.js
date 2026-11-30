@@ -144,6 +144,7 @@ export const api = {
     if (end) query.set('end', end)
     return request(`/history/${symbol}/events${query.size ? `?${query}` : ''}`)
   },
+  overseasHistory: (symbol) => request(`/overseas/history/${encodeURIComponent(symbol)}`),
   overseasHistoryEvents: (symbol, start, end) => {
     const query = new URLSearchParams()
     if (start) query.set('start', start)

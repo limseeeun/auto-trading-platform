@@ -4,6 +4,7 @@ import { fmtNum, fmtPct, fmtWon, pctClass, toApiConditions, toFormCondition } fr
 import { ConditionList, emptyCond } from '../ConditionEditor.jsx'
 import DailyChart, { EquityChart } from './DailyChart.jsx'
 import MarketEvents from './MarketEvents.jsx'
+import { backtestRange, periodLabel } from './overseasRange.js'
 import SymbolSearch from './SymbolSearch.jsx'
 
 function Metric({ label, value, cls = '' }) {
@@ -31,7 +32,8 @@ export default function Backtest({ symbols, market = 'domestic' }) {
   const [err, setErr] = useState(null)
   const [loading, setLoading] = useState(false)
   const [events, setEvents] = useState([])
-  const set = (patch) => setForm((f) => ({ ...f, ...patch }))
+  const [range, setRange] = useState(null) // 해외: 조회 가능한 실제 일봉 기간
+  const set =(patch) => setForm((f) => ({ ...f, ...patch }))
 
   useEffect(() => {
     api.backtestPresets().then(setPresets).catch(() => {})
@@ -39,9 +41,13 @@ export default function Backtest({ symbols, market = 'domestic' }) {
 
   useEffect(() => {
     if (market !== 'overseas' || !form.symbol) return
-    api.overseasChart(form.symbol).then((bars) => {
-      if (bars.length < 5) throw new Error('백테스트에 필요한 해외 일봉이 부족합니다')
-      set({ start: bars[Math.max(0, bars.length - 80)].date, end: bars.at(-1).date })
+    setRange(null)
+    setErr(null)
+    api.overseasHistory(form.symbol).then((bars) => {
+      const next = backtestRange(bars)
+      if (!next) throw new Error('백테스트에 필요한 해외 일봉이 부족합니다')
+      setRange({ ...next, period: periodLabel(bars) })
+      set({ start: next.start, end: next.end })
     }).catch((e) => setErr(e.message))
     // 종목이 바뀔 때만 날짜 범위를 다시 계산한다
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -103,11 +109,11 @@ export default function Backtest({ symbols, market = 'domestic' }) {
             </label>
             <label>
               시작일
-              <input type="date" value={form.start} onChange={(e) => set({ start: e.target.value })} />
+              <input type="date" value={form.start} min={range?.min} max={range?.max} onChange={(e) => set({ start: e.target.value })} />
             </label>
             <label>
               종료일
-              <input type="date" value={form.end} onChange={(e) => set({ end: e.target.value })} />
+              <input type="date" value={form.end} min={range?.min} max={range?.max} onChange={(e) => set({ end: e.target.value })} />
             </label>
             <label>
               초기 자금({market === 'overseas' ? '달러' : '원'})
@@ -122,6 +128,9 @@ export default function Backtest({ symbols, market = 'domestic' }) {
               <input type="number" placeholder="없음" value={form.stop_loss_pct} onChange={(e) => set({ stop_loss_pct: e.target.value })} />
             </label>
           </div>
+          {market === 'overseas' && range?.period && (
+            <p className="muted small">실제 일봉 {range.period} 안에서 기간을 고를 수 있어요</p>
+          )}
           <p className="muted small">매수 조건 (모두 만족하면 매수)</p>
           <ConditionList conditions={form.buy} onChange={(buy) => set({ buy })} />
           <p className="muted small">매도 조건 (모두 만족하면 매도)</p>

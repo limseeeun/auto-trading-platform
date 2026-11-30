@@ -238,3 +238,70 @@ def test_review_api(client):
     result = client.post(f"/timemachine/sessions/{sid}/finish").json()
     assert result["review"]["summary"]["trades"] == 1
     assert client.get("/timemachine/sessions/nope/review").status_code == 404
+
+
+# ---------- 해외주식 과거 기간 확장 ----------
+@pytest.fixture
+def overseas_history(client, monkeypatch):
+    """한국투자 대신 3년치 가짜 일봉을 주고, 요청받은 조회 시작일을 기록한다"""
+    bars = [
+        {**b, "date": b["date"].isoformat()}
+        for b in generate_daily("AAPL", 200, date(2023, 12, 1), date(2026, 11, 27))
+    ]
+    seen = {"since": [], "fail": False}
+
+    async def overseas_daily(symbol, exchange="NAS", since=None):
+        seen["since"].append(since)
+        if seen["fail"]:
+            raise RuntimeError("한국투자 응답 없음")
+        return [b for b in bars if since is None or b["date"] >= since.isoformat()]
+
+    async def master_get(symbol):
+        if symbol != "AAPL":
+            return None
+        return {"symbol": "AAPL", "name": "애플", "english_name": "Apple", "exchange": "NAS"}
+
+    monkeypatch.setattr(client.app.state.kis_minutes, "overseas_daily", overseas_daily)
+    monkeypatch.setattr("app.api.timemachine.overseas_master.get", master_get)
+    return {"bars": bars, "seen": seen}
+
+
+def test_overseas_history_api_returns_long_period(client, overseas_history):
+    seen = overseas_history["seen"]
+    got = client.get("/overseas/history/AAPL").json()
+    assert (date.today() - seen["since"][-1]).days == 365 * 3  # 최근 100거래일이 아니라 3년치를 요청
+    assert got == [b for b in overseas_history["bars"] if b["date"] >= seen["since"][-1].isoformat()]
+    assert len(got) > 250
+
+    part = client.get("/overseas/history/AAPL?start=2026-01-01&end=2026-01-31").json()
+    assert part and all("2026-01-01" <= b["date"] <= "2026-01-31" for b in part)
+    assert client.get("/overseas/history/AAPL?start=2026-02-01&end=2026-01-01").status_code == 422
+    assert client.get("/overseas/history/NOPE").status_code == 404
+
+    seen["fail"] = True
+    assert client.get("/overseas/history/AAPL").status_code == 502
+
+
+def test_overseas_session_and_backtest_use_long_history(client, overseas_history):
+    bars = client.get("/overseas/history/AAPL").json()
+    start = bars[-200]["date"]  # 기존 100거래일 범위로는 고를 수 없던 날짜
+
+    view = client.post(
+        "/timemachine/sessions",
+        json={"symbol": "AAPL", "start_date": start, "initial_cash": 100000, "market": "overseas"},
+    )
+    assert view.status_code == 201
+    assert view.json()["start_date"] == start and view.json()["currency"] == "USD"
+
+    presets = client.get("/backtest/presets").json()
+    result = client.post(
+        "/backtest",
+        json={"symbol": "AAPL", "market": "overseas", "start": start, "end": bars[-1]["date"],
+              "initial_cash": 100000, "buy_conditions": presets[0]["buy_conditions"],
+              "sell_conditions": presets[0]["sell_conditions"]},
+    )
+    assert result.status_code == 200
+    body = result.json()
+    assert body["currency"] == "USD" and body["source"] == "kis_overseas_daily"
+    assert body["chart"][0]["date"] == start and len(body["chart"]) == 200
+    assert all(since is not None for since in overseas_history["seen"]["since"])
