@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 from app import db
 from app.edu import account, progress
 from app.edu.curriculum import ORDER, UNITS
+from app.history.kis_minutes import KisMinuteClient
 from app.history.public_data import PublicStockClient
 from app.main import app
 from app.market.cache import save_tick
@@ -105,6 +106,24 @@ def test_portfolio_analysis_weights_and_concentration(sqlite_db):
         assert result["concentration"]["level"] == "danger"
 
 
+def test_portfolio_performance_uses_historical_snapshots(sqlite_db):
+    with db.new_session() as s:
+        account.save_portfolio_snapshot(s, 1, 9_000_000, day=date(2026, 10, 1))
+        account.save_portfolio_snapshot(s, 1, 9_500_000, day=date(2026, 10, 24))
+        account.save_portfolio_snapshot(s, 1, 9_800_000, day=date(2026, 10, 30))
+        rows = account.portfolio_performance(
+            s,
+            1,
+            10_000_000,
+            benchmark={1: 1.0, 7: 2.0, 30: 3.0},
+            day=date(2026, 10, 31),
+        )
+        assert rows[0]["portfolio_return_pct"] == pytest.approx(2.04)
+        assert rows[1]["portfolio_return_pct"] == pytest.approx(5.26)
+        assert rows[2]["portfolio_return_pct"] == pytest.approx(11.11)
+        assert rows[0]["excess_return_pct"] == pytest.approx(1.04)
+
+
 def test_realized_pnl_includes_both_fees(sqlite_db):
     """사자마자 같은 가격에 팔면 실현손익은 매수·매도 수수료만큼 손해이고, 현금 감소액과 같아야 한다"""
     with db.new_session() as s:
@@ -160,9 +179,17 @@ def client(sqlite_db, fake_redis, monkeypatch):
             }
         ]
 
+    async def kospi_daily(self, days=40):
+        return [
+            {"date": date(2026, 10, 30), "close": 2500.0},
+            {"date": date(2026, 11, 6), "close": 2525.0},
+            {"date": date(2026, 11, 28), "close": 2550.0},
+        ]
+
     monkeypatch.setattr(PublicStockClient, "latest", latest)
     monkeypatch.setattr(PublicStockClient, "daily", daily)
     monkeypatch.setattr(PublicStockClient, "master", master)
+    monkeypatch.setattr(KisMinuteClient, "kospi_daily", kospi_daily)
     with TestClient(app) as c:
         yield c
 
@@ -202,6 +229,8 @@ def test_edu_api(client, fake_redis):
     assert portfolio["position_count"] == 1
     assert portfolio["stocks"][0]["symbol"] == "005930"
     assert portfolio["sectors"][0]["sector"] == "전기·전자"
+    assert len(portfolio["performance"]) == 3
+    assert portfolio["benchmark"]["source"] == "kis"
     bad = client.post("/edu/account/orders", json={"symbol": "005930", "side": "sell", "quantity": 99})
     assert bad.status_code == 422 and "보유 수량" in bad.json()["detail"]
     assert client.post("/edu/account/reset").json()["positions"] == []

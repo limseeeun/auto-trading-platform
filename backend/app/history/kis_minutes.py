@@ -24,6 +24,7 @@ class KisMinuteClient:
         self._token: tuple[float, str] | None = None
         self._cache: dict[str, tuple[float, list[dict]]] = {}
         self._fundamentals_cache: dict[str, tuple[float, dict]] = {}
+        self._index_cache: tuple[float, list[dict]] | None = None
         self.redis = redis
 
     @property
@@ -155,6 +156,55 @@ class KisMinuteClient:
         }
         self._fundamentals_cache[symbol] = (time.monotonic() + 3600, result)
         return dict(result)
+
+    async def kospi_daily(self, days: int = 40) -> list[dict]:
+        """한국투자 업종기간별시세 API로 KOSPI(0001) 최근 일봉을 조회한다."""
+        if not self.enabled:
+            return []
+        if self._index_cache and self._index_cache[0] > time.monotonic():
+            return list(self._index_cache[1])
+        token = await self._access_token()
+        end = date.today()
+        start = end - timedelta(days=max(days, 35) + 10)
+        try:
+            response = await self.client.get(
+                "/uapi/domestic-stock/v1/quotations/inquire-daily-indexchartprice",
+                headers={
+                    "authorization": f"Bearer {token}",
+                    "appkey": self.app_key,
+                    "appsecret": self.app_secret,
+                    "tr_id": "FHKUP03500100",
+                    "custtype": "P",
+                },
+                params={
+                    "FID_COND_MRKT_DIV_CODE": "U",
+                    "FID_INPUT_ISCD": "0001",
+                    "FID_INPUT_DATE_1": start.strftime("%Y%m%d"),
+                    "FID_INPUT_DATE_2": end.strftime("%Y%m%d"),
+                    "FID_PERIOD_DIV_CODE": "D",
+                },
+            )
+            response.raise_for_status()
+            payload = response.json()
+        except (httpx.HTTPError, ValueError) as exc:
+            raise KisMinuteError(f"한국투자 KOSPI 지수 조회 실패: {exc}") from exc
+        if str(payload.get("rt_cd")) != "0":
+            raise KisMinuteError(payload.get("msg1") or "한국투자 KOSPI 지수 응답 오류")
+        rows = []
+        for raw in payload.get("output2") or []:
+            try:
+                raw_date = str(raw["stck_bsop_date"])
+                rows.append(
+                    {
+                        "date": date.fromisoformat(f"{raw_date[:4]}-{raw_date[4:6]}-{raw_date[6:]}"),
+                        "close": float(raw["bstp_nmix_prpr"]),
+                    }
+                )
+            except (KeyError, TypeError, ValueError):
+                continue
+        rows.sort(key=lambda row: row["date"])
+        self._index_cache = (time.monotonic() + 600, rows)
+        return list(rows)
 
     def cached_quote(self, symbol: str) -> dict | None:
         """이미 받아 둔 분봉이 있으면 지금 재생 위치의 시세 (API를 새로 부르지 않음, 종목 목록 표시용)"""

@@ -17,7 +17,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.edu import orderbook
-from app.edu.models import EduAccount, EduOpenOrder, EduPosition, EduTrade, EduWatch
+from app.edu.models import EduAccount, EduOpenOrder, EduPortfolioSnapshot, EduPosition, EduTrade, EduWatch
 from app.market import limits as price_limits
 from app.strategy.models import Order, Strategy
 
@@ -306,7 +306,7 @@ def open_order_symbols(s: Session) -> list[str]:
 
 def reset(s: Session, user_id: int) -> None:
     # Order: 자동매매 모의 주문 내역 (이 계좌로 체결된 기록이라 같이 지움). 키움 실주문은 별도 테이블
-    for model in (EduPosition, EduTrade, EduOpenOrder, Order):
+    for model in (EduPosition, EduTrade, EduOpenOrder, EduPortfolioSnapshot, Order):
         s.execute(delete(model).where(model.user_id == user_id))
     acc = get_or_create(s, user_id)
     acc.cash = acc.initial_cash
@@ -539,6 +539,67 @@ def portfolio_analysis(snap: dict, master: dict[str, dict] | None = None) -> dic
         "stocks": stocks,
         "sectors": sector_rows,
     }
+
+
+PERFORMANCE_PERIODS = (("1일", 1), ("1주", 7), ("1개월", 30))
+
+
+def save_portfolio_snapshot(s: Session, user_id: int, equity: float, day: date | None = None) -> None:
+    """오늘 계좌 가치를 저장한다. 같은 날 다시 조회하면 최신 가치로 갱신한다."""
+    day = day or date.today()
+    row = s.scalar(
+        select(EduPortfolioSnapshot).where(
+            EduPortfolioSnapshot.user_id == user_id,
+            EduPortfolioSnapshot.snapshot_date == day,
+        )
+    )
+    if row:
+        row.equity = equity
+    else:
+        s.add(EduPortfolioSnapshot(user_id=user_id, snapshot_date=day, equity=equity))
+    s.commit()
+
+
+def portfolio_performance(
+    s: Session,
+    user_id: int,
+    current_equity: float,
+    benchmark: dict[int, float | None] | None = None,
+    day: date | None = None,
+) -> list[dict]:
+    """현재 계좌 가치와 각 기준일 이전의 가장 가까운 기록을 비교한다."""
+    day = day or date.today()
+    benchmark = benchmark or {}
+    rows = list(
+        s.scalars(
+            select(EduPortfolioSnapshot)
+            .where(EduPortfolioSnapshot.user_id == user_id, EduPortfolioSnapshot.snapshot_date < day)
+            .order_by(EduPortfolioSnapshot.snapshot_date.desc())
+        )
+    )
+    result = []
+    for label, days in PERFORMANCE_PERIODS:
+        target = day - timedelta(days=days)
+        previous = next((row for row in rows if row.snapshot_date <= target), None)
+        portfolio_return = None
+        if previous and previous.equity:
+            portfolio_return = round((current_equity / previous.equity - 1) * 100, 2)
+        benchmark_return = benchmark.get(days)
+        result.append(
+            {
+                "label": label,
+                "days": days,
+                "base_date": previous.snapshot_date.isoformat() if previous else None,
+                "portfolio_return_pct": portfolio_return,
+                "benchmark_return_pct": benchmark_return,
+                "excess_return_pct": (
+                    round(portfolio_return - benchmark_return, 2)
+                    if portfolio_return is not None and benchmark_return is not None
+                    else None
+                ),
+            }
+        )
+    return result
 
 
 def symbols(s: Session, user_id: int) -> list[str]:

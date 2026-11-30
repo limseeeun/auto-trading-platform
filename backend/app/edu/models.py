@@ -47,6 +47,20 @@ class EduAccount(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
 
 
+class EduPortfolioSnapshot(Base):
+    """기간별 수익률 계산을 위한 사용자별 일일 계좌 가치."""
+
+    __tablename__ = "edu_portfolio_snapshots"
+    __table_args__ = (UniqueConstraint("user_id", "snapshot_date", name="uq_edu_portfolio_snapshot"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(Integer, index=True)
+    snapshot_date: Mapped[date] = mapped_column(Date, index=True)
+    equity: Mapped[float] = mapped_column(Float)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now, onupdate=_now)
+
+
 class EduPosition(Base):
     __tablename__ = "edu_positions"
     __table_args__ = (UniqueConstraint("user_id", "symbol", name="uq_edu_position"),)

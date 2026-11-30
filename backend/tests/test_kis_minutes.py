@@ -43,6 +43,42 @@ async def test_kis_disabled_does_not_call_network():
         assert not client.enabled
         assert await client.replay_quote("005930") is None
         assert await client.fundamentals("005930") is None
+        assert await client.kospi_daily() == []
+    finally:
+        await client.close()
+
+
+@pytest.mark.asyncio
+async def test_kis_kospi_daily_parses_and_caches():
+    calls = {"token": 0, "index": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/oauth2/tokenP":
+            calls["token"] += 1
+            return httpx.Response(200, json={"access_token": "safe-token", "expires_in": 3600})
+        calls["index"] += 1
+        assert request.url.path.endswith("/inquire-daily-indexchartprice")
+        assert request.headers["tr_id"] == "FHKUP03500100"
+        assert request.url.params["FID_INPUT_ISCD"] == "0001"
+        return httpx.Response(
+            200,
+            json={
+                "rt_cd": "0",
+                "output2": [
+                    {"stck_bsop_date": "20261128", "bstp_nmix_prpr": "2550.5"},
+                    {"stck_bsop_date": "20261127", "bstp_nmix_prpr": "2500.0"},
+                ],
+            },
+        )
+
+    client = KisMinuteClient("key", "secret", "https://example.test", transport=httpx.MockTransport(handler))
+    try:
+        rows = await client.kospi_daily()
+        again = await client.kospi_daily()
+        assert rows == again
+        assert [row["close"] for row in rows] == [2500.0, 2550.5]
+        assert rows[0]["date"].isoformat() == "2026-11-27"
+        assert calls == {"token": 1, "index": 1}
     finally:
         await client.close()
 
