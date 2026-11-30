@@ -15,13 +15,13 @@ function Metric({ label, value, cls = '' }) {
   )
 }
 
-export default function Backtest({ symbols }) {
+export default function Backtest({ symbols, market = 'domestic' }) {
   const [presets, setPresets] = useState([])
   const [form, setForm] = useState({
     symbol: symbols[0]?.symbol ?? '005930',
-    start: '2024-01-02',
-    end: '2025-12-31',
-    initial_cash: 10000000,
+    start: market === 'overseas' ? '' : '2024-01-02',
+    end: market === 'overseas' ? '' : '2025-12-31',
+    initial_cash: market === 'overseas' ? 100000 : 10000000,
     take_profit_pct: '',
     stop_loss_pct: '',
     buy: [emptyCond()],
@@ -37,6 +37,16 @@ export default function Backtest({ symbols }) {
     api.backtestPresets().then(setPresets).catch(() => {})
   }, [])
 
+  useEffect(() => {
+    if (market !== 'overseas' || !form.symbol) return
+    api.overseasChart(form.symbol).then((bars) => {
+      if (bars.length < 5) throw new Error('백테스트에 필요한 해외 일봉이 부족합니다')
+      set({ start: bars[Math.max(0, bars.length - 80)].date, end: bars.at(-1).date })
+    }).catch((e) => setErr(e.message))
+    // 종목이 바뀔 때만 날짜 범위를 다시 계산한다
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [market, form.symbol])
+
   const applyPreset = (p) =>
     set({ buy: p.buy_conditions.map(toFormCondition), sell: p.sell_conditions.map(toFormCondition) })
 
@@ -47,6 +57,7 @@ export default function Backtest({ symbols }) {
       const num = (v) => (v === '' ? null : Number(v))
       const nextResult = await api.backtest({
           symbol: form.symbol,
+          market,
           start: form.start,
           end: form.end || null,
           initial_cash: Number(form.initial_cash),
@@ -56,7 +67,7 @@ export default function Backtest({ symbols }) {
           sell_conditions: toApiConditions(form.sell),
         })
       setResult(nextResult)
-      setEvents(await api.historyEvents(form.symbol, form.start, form.end || undefined))
+      setEvents(market === 'overseas' ? [] : await api.historyEvents(form.symbol, form.start, form.end || undefined))
     } catch (e) {
       setErr(e.message)
     } finally {
@@ -66,6 +77,7 @@ export default function Backtest({ symbols }) {
 
   const m = result?.metrics
   const beat = m && m.total_return_pct - m.buy_and_hold_pct
+  const money = (value) => market === 'overseas' ? `$${fmtNum(value)}` : fmtWon(value)
 
   return (
     <div className="bt-grid">
@@ -85,7 +97,7 @@ export default function Backtest({ symbols }) {
           <div className="form-grid">
             <label>
               종목
-              <SymbolSearch symbols={symbols} value={form.symbol} onChange={(symbol) => set({ symbol })} />
+              <SymbolSearch symbols={symbols} value={form.symbol} onChange={(symbol) => set({ symbol })} market={market} />
             </label>
             <label>
               시작일
@@ -96,8 +108,8 @@ export default function Backtest({ symbols }) {
               <input type="date" value={form.end} onChange={(e) => set({ end: e.target.value })} />
             </label>
             <label>
-              초기 자금
-              <input type="number" step={1000000} value={form.initial_cash} onChange={(e) => set({ initial_cash: e.target.value })} />
+              초기 자금({market === 'overseas' ? '달러' : '원'})
+              <input type="number" step={market === 'overseas' ? 10000 : 1000000} value={form.initial_cash} onChange={(e) => set({ initial_cash: e.target.value })} />
             </label>
             <label>
               익절 %
@@ -113,7 +125,7 @@ export default function Backtest({ symbols }) {
           <p className="muted small">매도 조건 (모두 만족하면 매도)</p>
           <ConditionList conditions={form.sell} onChange={(sell) => set({ sell })} />
           <div className="form-actions">
-            <span className="muted small">종가 체결 · 거래비용 0.015%</span>
+            <span className="muted small">종가 체결 · 거래비용 {market === 'overseas' ? '0.25%' : '0.015%'}</span>
             <button className="btn btn-primary" onClick={run} disabled={loading}>
               {loading ? '계산 중...' : '백테스트 실행'}
             </button>
@@ -141,7 +153,7 @@ export default function Backtest({ symbols }) {
               <Metric label="최대 낙폭(MDD)" value={fmtPct(m.max_drawdown_pct)} cls="down" />
               <Metric label="매매 횟수" value={`${m.trades}회`} />
               <Metric label="승률" value={m.win_rate_pct == null ? '-' : `${m.win_rate_pct}%`} />
-              <Metric label="최종 자산" value={fmtWon(m.final_equity)} />
+              <Metric label="최종 자산" value={money(m.final_equity)} />
             </div>
             <EquityChart rows={result.equity} label="전략 자산" />
             <DailyChart rows={result.chart} points={result.points} events={events} height={220} />
@@ -162,9 +174,9 @@ export default function Backtest({ symbols }) {
                   {result.trades.map((t, i) => (
                     <tr key={i}>
                       <td className="num">{t.entry_date}</td>
-                      <td className="r num">{fmtNum(t.entry_price)}</td>
+                      <td className="r num">{money(t.entry_price)}</td>
                       <td className="num">{t.exit_date ?? '-'}</td>
-                      <td className="r num">{fmtNum(t.exit_price)}</td>
+                      <td className="r num">{t.exit_price == null ? '-' : money(t.exit_price)}</td>
                       <td className={`r num ${pctClass(t.return_pct)}`}>{fmtPct(t.return_pct)}</td>
                       <td className="muted">{t.exit_reason}</td>
                     </tr>

@@ -113,11 +113,12 @@ class BacktestIn(BaseModel):
     symbol: str
     start: date
     end: date | None = None
+    market: Literal["domestic", "overseas"] = "domestic"
     buy_conditions: list[Condition] = Field(min_length=1, max_length=10)
     sell_conditions: list[Condition] = Field(default_factory=list, max_length=10)
     initial_cash: float = Field(default=10_000_000, gt=0)
     position_pct: float = Field(default=100, gt=0, le=100)
-    fee_pct: float = Field(default=0.015, ge=0, le=5)
+    fee_pct: float | None = Field(default=None, ge=0, le=5)
     take_profit_pct: float | None = Field(default=None, gt=0)
     stop_loss_pct: float | None = Field(default=None, gt=0)
 
@@ -129,8 +130,21 @@ def backtest_presets():
 
 @router.post("/backtest")
 async def backtest(body: BacktestIn, request: Request, s: SessionDep):
-    await _refresh_history(request, s, body.symbol, SEED_START, body.end or date.today())
-    bars = _bars_or_404(s, body.symbol)
+    if body.market == "overseas":
+        meta = await overseas_master.get(body.symbol)
+        if meta is None:
+            raise HTTPException(404, "해외 종목을 찾을 수 없습니다")
+        try:
+            bars = await request.app.state.kis_minutes.overseas_daily(body.symbol, meta["exchange"])
+        except Exception as exc:
+            raise HTTPException(502, "해외 과거 시세를 불러오지 못했습니다") from exc
+        name = meta["name"]
+        source = "kis_overseas_daily"
+    else:
+        await _refresh_history(request, s, body.symbol, SEED_START, body.end or date.today())
+        bars = _bars_or_404(s, body.symbol)
+        name = await _name(request, body.symbol)
+        source = bars[-1]["source"]
     if body.end:
         bars = [b for b in bars if b["date"] <= body.end.isoformat()]
     start_index = next((i for i, b in enumerate(bars) if b["date"] >= body.start.isoformat()), None)
@@ -147,7 +161,7 @@ async def backtest(body: BacktestIn, request: Request, s: SessionDep):
         start_index=start_index,
         initial_cash=body.initial_cash,
         position_pct=body.position_pct,
-        fee_pct=body.fee_pct,
+        fee_pct=body.fee_pct if body.fee_pct is not None else (0.25 if body.market == "overseas" else 0.015),
         take_profit_pct=body.take_profit_pct,
         stop_loss_pct=body.stop_loss_pct,
     )
@@ -165,7 +179,12 @@ async def backtest(body: BacktestIn, request: Request, s: SessionDep):
         for i, b in enumerate(bars)
         if i >= start_index
     ]
-    result.update(symbol=body.symbol, name=await _name(request, body.symbol), source=bars[-1]["source"])
+    result.update(
+        symbol=body.symbol,
+        name=name,
+        source=source,
+        currency="USD" if body.market == "overseas" else "KRW",
+    )
     return result
 
 
