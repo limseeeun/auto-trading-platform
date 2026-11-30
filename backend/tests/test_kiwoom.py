@@ -470,3 +470,65 @@ def test_execution_watcher_listens_for_enabled_users(client, fake, fake_redis):
         return len(w.tasks)
 
     assert client.portal.call(after_off) == 0  # 끄면 연결하지 않음
+
+
+# ---------- 주문 검증: 장 운영 시간 · 가격 제한 · 중복 주문 ----------
+def test_order_rejected_when_market_closed(client, fake, market_open):
+    from datetime import datetime
+
+    from app.kiwoom.client import KST
+
+    activate(client)
+    market_open["at"] = datetime(2026, 12, 4, 16, 0, tzinfo=KST)  # 금요일 장 마감 후
+    res = client.post("/trading/kiwoom/orders", json={"symbol": "005930", "side": "buy", "quantity": 1,
+                                                      "price": 70000})
+    assert res.status_code == 409
+    detail = res.json()["detail"]
+    assert detail["code"] == "MARKET_CLOSED" and detail["next_open_at"] == "2026-12-07T09:00:00+09:00"
+    assert "kt10000" not in fake.ids() and client.get("/trading/kiwoom/orders?sync=false").json() == []
+
+
+def test_auto_order_blocked_when_market_closed(client, fake, fake_redis, market_open):
+    import asyncio
+    from datetime import datetime
+
+    from app.kiwoom.client import KST
+
+    activate(client)
+    market_open["at"] = datetime(2026, 12, 5, 10, 0, tzinfo=KST)  # 토요일
+    user_id = client.get("/auth/me").json()["id"]
+    o = asyncio.run(broker.place_order(fake_redis, user_id, "005930", "buy", 1, 70000))
+    assert o["status"] == "BLOCKED" and o["reason"]["blocked"] == "market_closed"
+    assert "kt10000" not in fake.ids()
+
+
+def test_order_price_limit(client, fake, monkeypatch):
+    async def quote(state, symbol):  # 전일 종가 72,000원 → 상한가 93,600원
+        return {"symbol": symbol, "price": 73_000, "change": 1_000}
+
+    monkeypatch.setattr("app.api.market.get_quote", quote)
+    activate(client)
+    ok = client.post("/trading/kiwoom/orders", json={"symbol": "005930", "side": "buy", "quantity": 1, "price": 93_600})
+    assert ok.status_code == 201
+    res = client.post("/trading/kiwoom/orders", json={"symbol": "005930", "side": "buy", "quantity": 1,
+                                                      "price": 93_700})
+    assert res.status_code == 422 and res.json()["detail"]["code"] == "PRICE_ABOVE_UPPER_LIMIT"
+    assert fake.ids().count("kt10000") == 1  # 범위 밖 주문은 키움에 보내지 않음
+
+
+def test_orderbook_has_limits(client):
+    book = client.get("/market/orderbook/005930").json()
+    if book.get("base_price") is not None:
+        assert book["lower_limit"] < book["base_price"] < book["upper_limit"]
+        assert all(book["lower_limit"] <= lvl["price"] <= book["upper_limit"] for lvl in book["asks"] + book["bids"])
+
+
+def test_kiwoom_order_idempotent(client, fake):
+    activate(client)
+    body = {"symbol": "005930", "side": "buy", "quantity": 1, "price": 70000}
+    headers = {"Idempotency-Key": "k-1"}
+    first = client.post("/trading/kiwoom/orders", json=body, headers=headers)
+    again = client.post("/trading/kiwoom/orders", json=body, headers=headers)
+    assert first.status_code == again.status_code == 201 and again.json()["id"] == first.json()["id"]
+    assert again.headers["Idempotent-Replayed"] == "true"
+    assert fake.ids().count("kt10000") == 1  # 키움에는 한 번만 주문

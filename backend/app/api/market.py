@@ -6,6 +6,8 @@ from app.kiwoom import orderbook as kiwoom_orderbook
 from app.kiwoom import platform
 from app.kiwoom.client import KiwoomError
 from app.kiwoom.watch import touch
+from app.market import limits as price_limits
+from app.market import session as market_session
 from app.market.cache import get_latest, get_ticks
 from app.stocks.service import StockNotFound
 from app.strategy.indicators import chart_series, clean
@@ -32,6 +34,12 @@ async def get_quote(app_state, symbol: str) -> dict | None:
     # 테스트·이전 코드가 키움 StockService를 stocks에 직접 넣은 경우도 호환한다.
     service = app_state.stocks if app_state.stocks.kiwoom else app_state.real_stocks
     return (await service.quotes([symbol])).get(symbol)
+
+
+@router.get("/session")
+def session_status():
+    """한국거래소 정규장 운영 상태 (실거래 주문 가능 여부). 가상계좌는 24시간 주문할 수 있다"""
+    return market_session.status()
 
 
 @router.get("/quote/{symbol}")
@@ -61,11 +69,22 @@ async def orderbook(symbol: str, request: Request):
         raise HTTPException(503, "키움 키가 없어 호가를 볼 수 없어요")
     try:
         data, _ = await client.call(kiwoom_orderbook.API_ID, kiwoom_orderbook.PATH, {"stk_cd": symbol})
-        return kiwoom_orderbook.build(symbol, data)
+        book = kiwoom_orderbook.build(symbol, data)
     except KiwoomError as e:
         raise HTTPException(502, f"키움 호가 조회 실패: [{e.code}] {e.message}") from e
     except ValueError as e:
         raise HTTPException(503, str(e)) from e
+    base, limits = await kiwoom_limits(request.app.state, symbol)
+    return {**price_limits.clip_book(book, limits), **price_limits.fields(limits, base)}
+
+
+async def kiwoom_limits(app_state, symbol: str) -> tuple[float | None, tuple[int, int] | None]:
+    """실거래 종목의 (기준가 = 전일 종가, (하한가, 상한가)). 시세를 모르면 (None, None)"""
+    try:
+        base = price_limits.base_from_quote(await get_quote(app_state, symbol))
+    except Exception:  # noqa: BLE001 - 시세 조회가 실패해도 호가창·주문은 보여 준다 (키움 서버가 다시 검사한다)
+        base = None
+    return base, price_limits.price_limits(base)
 
 
 @router.get("/prices")

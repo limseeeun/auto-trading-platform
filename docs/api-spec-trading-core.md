@@ -114,6 +114,7 @@ throw err
   "now": "2026-12-01T15:25:10+09:00",
   "status": "closing_auction",
   "is_trading_day": true,
+  "accepting_orders": true,
   "label": "장 마감 동시호가",
   "message": "15:30에 모아 둔 주문을 한꺼번에 체결해요",
   "opens_at": "2026-12-01T09:00:00+09:00",
@@ -131,6 +132,9 @@ throw err
 | `closing_auction` | 15:20 ~ 15:30 | 접수 (15:30에 한꺼번에 체결) |
 | `closed` | 15:30 이후 | 거부 (`MARKET_CLOSED`) |
 | `holiday` | 주말·공휴일·휴장일 | 거부 (`MARKET_CLOSED`) |
+
+- `accepting_orders`: 지금 실거래 주문을 받는지 (`opening_auction`·`open`·`closing_auction`이면 `true`). 주문 버튼 잠금에 이 값을 쓰면 된다.
+- 장 마감 후 주문은 다음 날로 예약하지 않고 거부한다. 휴장일은 서버의 거래소 휴장일 표로 판단한다.
 
 > 시간외 거래(08:30 이전 장전 시간외, 15:40 이후 장후 시간외)는 이번 범위에서 뺀다.
 

@@ -35,6 +35,7 @@ class Settings(BaseSettings):
     kiwoom_default_symbols: str = "005930,000660,035420,005380,035720"  # 항상 구독할 종목
     kiwoom_execution_ws: bool = True  # 실거래 켠 사용자의 체결 실시간 통보(WebSocket 00)
     kiwoom_dev_use_team_key: bool = False  # 사용자 키 등록 기능 전까지 팀 모의 키로 실거래 메뉴 주문 테스트
+    market_extra_holidays: str = ""  # 표에 없는 휴장일 (임시 공휴일 등). 예) "2026-06-03,2026-10-02"
 
     # 타임머신 과거 일봉 (금융위원회 주식시세정보, 공공데이터포털)
     public_data_service_key: str = ""

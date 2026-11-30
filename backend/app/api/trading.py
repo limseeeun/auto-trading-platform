@@ -12,16 +12,20 @@ import json
 from datetime import datetime, timezone
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.api.market import get_quote
+from app.api.market import get_quote, kiwoom_limits
 from app.auth.deps import CurrentUser
+from app.core import idempotency
+from app.core.errors import ApiError
 from app.db import get_session
 from app.kiwoom import parse
 from app.kiwoom.client import KiwoomError
+from app.market import limits as price_limits
+from app.market import session as market_session
 from app.trading import broker, credentials, risk
 from app.trading.models import KiwoomOrder, KiwoomSetting
 
@@ -173,9 +177,32 @@ async def account(request: Request, s: SessionDep, user: CurrentUser):
 
 
 @router.post("/orders", status_code=201)
-async def create_order(body: OrderIn, request: Request, user: CurrentUser):
-    """직접 주문. 자동매매와 같은 위험 제한을 거친다. 막히면 status가 BLOCKED/REJECTED"""
+async def create_order(
+    body: OrderIn, request: Request, user: CurrentUser,
+    idempotency_key: Annotated[str | None, Header(alias=idempotency.HEADER)] = None,
+):
+    """직접 주문. 자동매매와 같은 위험 제한을 거친다. 막히면 status가 BLOCKED/REJECTED
+
+    장이 닫혀 있으면 409 MARKET_CLOSED, 지정가가 상한가·하한가 밖이면 422 (주문 기록을 남기지 않는다)
+    Idempotency-Key 헤더가 있으면 같은 키로 다시 들어온 주문은 키움에 보내지 않고 처음 응답을 돌려준다.
+    """
+    return await idempotency.run(
+        request.app.state.redis, user["id"], "kiwoom_order", idempotency_key, body.model_dump(),
+        lambda: _create_order(body, request, user), status_code=201,
+    )
+
+
+async def _create_order(body: OrderIn, request: Request, user: dict) -> dict:
     r = request.app.state.redis
+    st = market_session.status()
+    if not st["accepting_orders"]:
+        raise ApiError(409, "MARKET_CLOSED", market_session.closed_message(st),
+                       status=st["status"], next_open_at=st["next_open_at"])
+    if body.price is not None:
+        _, limits = await kiwoom_limits(request.app.state, body.symbol)
+        if bad := price_limits.violation(body.price, limits):
+            code, message, data = bad
+            raise ApiError(422, code, message, **data)
     ref = body.price
     if ref is None:  # 시장가: 실시간 시세 → 없으면 현재가 조회 (장 마감 후·막 연 종목)
         raw = await r.hget("price:latest", body.symbol)
