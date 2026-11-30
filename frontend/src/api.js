@@ -107,7 +107,8 @@ export const api = {
   createPriceAlert: (body) => request('/price-alerts', { method: 'POST', body: JSON.stringify(body) }),
   deletePriceAlert: (id) => request(`/price-alerts/${id}`, { method: 'DELETE' }),
   stockDaily: (code, limit = 120) => request(`/stocks/${code}/daily?limit=${limit}`),
-  overseasOverview: () => request('/overseas/overview'),
+  overseasOverview: (q = '', exchange = '', limit = 20) =>
+    request(`/overseas/overview${queryString({ q, exchange, limit })}`),
   overseasAccount: () => request('/overseas/account'),
   overseasOrder: (symbol, side, quantity) =>
     request('/overseas/orders', { method: 'POST', body: JSON.stringify({ symbol, side, quantity }) }),
