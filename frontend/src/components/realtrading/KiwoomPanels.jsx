@@ -3,8 +3,11 @@ import { Gauge, Hourglass, Pencil, Power, ShieldAlert } from 'lucide-react'
 import { api } from '../../api.js'
 import { fmtNum, fmtPct, fmtTime, fmtWon, pctClass } from '../../format.js'
 import { usePolling } from '../../hooks.js'
+import ConfirmDialog from '../common/ConfirmDialog.jsx'
 import ModifyOrderModal from '../common/ModifyOrderModal.jsx'
+import RiskNotice from '../common/RiskNotice.jsx'
 import { useKillSwitch } from '../common/killSwitch.js'
+import { allConsented, emptyConsent, liveConfirmLabel, liveNoticeVariant } from '../common/riskConsent.js'
 import { apiErrorText } from '../common/orderErrors.js'
 import {
   ENV_LABEL, RISK_DEFAULTS, RISK_RANGE, canCancel, canModify, dailyOrderProgress, errText, lossRatio, modifiedToMap,
@@ -48,6 +51,8 @@ export function SettingsCard({ settings, onChange }) {
   const [form, setForm] = useState(null)
   const [confirm, setConfirm] = useState('')
   const [msg, setMsg] = useState(null)
+  // 활성화 직전 위험 고지 창: null(닫힘) | { consent, busy, error }
+  const [notice, setNotice] = useState(null)
   const killSwitch = useKillSwitch()
 
   // 설정을 주기적으로 다시 받아도 입력 중인 값이 지워지지 않게, 저장된 값이 바뀔 때만 입력칸을 맞춘다
@@ -81,6 +86,22 @@ export function SettingsCard({ settings, onChange }) {
       max_position_pct: Number(form.max_position_pct),
       max_daily_orders: Number(form.max_daily_orders),
     }), settings.enabled ? '저장했어요. 설정이 바뀌어 실거래가 꺼졌으니 다시 활성화하세요' : '저장했어요')
+  // 확인 문구까지 맞으면 바로 켜지 않고 위험 고지 창을 먼저 띄운다
+  const noticeVariant = liveNoticeVariant(settings.env)
+  const openNotice = () => setNotice({ consent: emptyConsent(noticeVariant), busy: false, error: null })
+  const activate = async () => {
+    setNotice((n) => ({ ...n, busy: true, error: null }))
+    try {
+      onChange(await api.kwActivate(confirm))
+      setNotice(null)
+      setMsg({ ok: true, text: '실거래를 켰어요' })
+      setConfirm('')
+    } catch (e) {
+      if (e.code === 'KILL_SWITCH_ACTIVE') killSwitch.refresh()
+      // 에러는 창 안에 보여 주고 창은 닫지 않는다 (ConfirmDialog 규칙)
+      setNotice((n) => n && { ...n, busy: false, error: apiErrorText(e) })
+    }
+  }
   const [pMin, pMax] = RISK_RANGE.max_position_pct
   const [dMin, dMax] = RISK_RANGE.max_daily_orders
 
@@ -157,7 +178,7 @@ export function SettingsCard({ settings, onChange }) {
             <div className="rt-confirm">
               <input value={confirm} onChange={(e) => setConfirm(e.target.value)} placeholder={settings.confirm_text} />
               <button className="btn btn-primary" disabled={dirty || killSwitch.active || confirm.trim() !== settings.confirm_text}
-                onClick={() => run(() => api.kwActivate(confirm), '실거래를 켰어요')}>
+                onClick={openNotice}>
                 활성화
               </button>
             </div>
@@ -166,6 +187,23 @@ export function SettingsCard({ settings, onChange }) {
         )}
       </div>
       {msg && <p className={msg.ok ? 'msg-ok' : 'msg-err'}>{msg.text}</p>}
+
+      <ConfirmDialog
+        open={!!notice}
+        title={settings.env === 'real' ? '실거래 시작 전 확인' : '모의 실거래 시작 전 확인'}
+        tone={settings.env === 'real' ? 'real' : 'mock'}
+        confirmLabel={liveConfirmLabel(settings.env)}
+        confirmDisabled={!notice || !allConsented(notice.consent, noticeVariant) || killSwitch.active}
+        busy={notice?.busy}
+        error={notice?.error || (killSwitch.active ? '긴급 정지 중이라 실거래를 켤 수 없어요' : null)}
+        onConfirm={activate}
+        onCancel={() => setNotice(null)}
+      >
+        {notice && (
+          <RiskNotice variant={noticeVariant} value={notice.consent}
+            onChange={(consent) => setNotice((n) => ({ ...n, consent }))} />
+        )}
+      </ConfirmDialog>
     </section>
   )
 }

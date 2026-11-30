@@ -1,0 +1,56 @@
+/* 위험 고지 (디자인 토큰만 사용: styles.css :root, 라이트 모드는 토큰이 알아서 바뀜) */
+.risk-notice {
+  display: flex; flex-direction: column; gap: var(--space-3);
+  padding: var(--space-3);
+  background: var(--card-2); color: var(--text);
+  border: 1px solid var(--line); border-radius: var(--radius);
+  text-align: left;
+}
+
+.rn-head { display: flex; align-items: center; gap: var(--space-2); }
+.rn-head h3 { margin: 0; font-size: var(--fs-md); font-weight: 700; color: var(--text); }
+.rn-icon { flex: none; color: var(--accent-text); }
+.rn-env { margin-left: auto; }
+
+.rn-body { display: flex; flex-direction: column; gap: var(--space-2); font-size: var(--fs-sm); color: var(--text-sub); line-height: 1.6; }
+.rn-lead { margin: 0; color: var(--text); font-weight: 600; }
+.rn-points { margin: 0; padding-left: var(--space-4); display: flex; flex-direction: column; gap: var(--space-1); }
+
+/* 회원가입: 본문 높이 제한 + 스크롤 */
+.rn-scroll {
+  max-height: calc(var(--space-6) * 4);
+  overflow-y: auto;
+  padding: var(--space-2) var(--space-3);
+  background: var(--card); border: 1px solid var(--line-soft); border-radius: var(--radius-sm);
+}
+.rn-scroll:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+
+/* 체크박스 (로그인 카드의 label 세로 배치를 덮어씀) */
+.risk-notice .rn-checks { display: flex; flex-direction: column; gap: var(--space-2); }
+.risk-notice .rn-check {
+  display: flex; flex-direction: row; align-items: flex-start; gap: var(--space-2);
+  font-size: var(--fs-sm); color: var(--text); line-height: 1.5; cursor: pointer;
+}
+.risk-notice .rn-check input {
+  flex: none; width: var(--space-4); height: var(--space-4); margin: 2px 0 0; padding: 0;
+  accent-color: var(--accent); cursor: pointer;
+}
+.risk-notice .rn-check input:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+.risk-notice .rn-check-all {
+  padding-bottom: var(--space-2); border-bottom: 1px solid var(--line);
+  font-size: var(--fs-md); font-weight: 700;
+}
+.risk-notice .rn-check-ack { font-weight: 700; }
+.rn-required { margin-right: var(--space-1); font-style: normal; font-weight: 700; color: var(--accent-text); }
+
+/* 실전 서버: 빨간 강조 */
+.risk-notice.rn-live-real { border-color: var(--up); background: var(--up-soft); }
+.rn-live-real .rn-icon,
+.rn-live-real .rn-head h3 { color: var(--up); }
+.rn-live-real .rn-warnings {
+  padding: var(--space-2) var(--space-3) var(--space-2) var(--space-6);
+  background: var(--card); border: 1px solid var(--up); border-radius: var(--radius-sm);
+  color: var(--text); font-weight: 600;
+}
+.rn-live-real .rn-warnings li::marker { color: var(--up); }
+.risk-notice.rn-live-real .rn-check input { accent-color: var(--up); }
