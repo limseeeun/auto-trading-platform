@@ -100,6 +100,40 @@ async def test_kis_overseas_quote_parses_and_caches():
 
 
 @pytest.mark.asyncio
+async def test_kis_overseas_daily_parses_and_caches():
+    calls = {"token": 0, "daily": 0}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/oauth2/tokenP":
+            calls["token"] += 1
+            return httpx.Response(200, json={"access_token": "safe-token", "expires_in": 3600})
+        calls["daily"] += 1
+        assert request.url.path.endswith("/overseas-price/v1/quotations/dailyprice")
+        assert request.headers["tr_id"] == "HHDFS76240000"
+        return httpx.Response(
+            200,
+            json={
+                "rt_cd": "0",
+                "output2": [
+                    {"xymd": "20261128", "open": "278", "high": "282", "low": "277", "clos": "280", "tvol": "10"},
+                    {"xymd": "20261127", "open": "275", "high": "279", "low": "274", "clos": "278", "tvol": "20"},
+                ],
+            },
+        )
+
+    client = KisMinuteClient("key", "secret", "https://example.test", transport=httpx.MockTransport(handler))
+    try:
+        rows = await client.overseas_daily("AAPL")
+        again = await client.overseas_daily("AAPL")
+        assert rows == again
+        assert [row["date"] for row in rows] == ["2026-11-27", "2026-11-28"]
+        assert [row["close"] for row in rows] == [278.0, 280.0]
+        assert calls == {"token": 1, "daily": 1}
+    finally:
+        await client.close()
+
+
+@pytest.mark.asyncio
 async def test_kis_kospi_daily_parses_and_caches():
     calls = {"token": 0, "index": 0}
 

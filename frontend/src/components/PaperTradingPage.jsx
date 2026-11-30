@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import Practice from './education/Practice.jsx'
 import MarketTabs from './overseas/MarketTabs.jsx'
-import OverseasPage from './overseas/OverseasPage.jsx'
+import OverseasPractice from './overseas/OverseasPractice.jsx'
 import './education/edu.css'
 
 // 모의투자: 가상계좌 하나로 직접 주문(지정가·시장가)과 자동매매를 같이 한다
@@ -21,7 +21,7 @@ export default function PaperTradingPage({ symbols, alerts, anomalies }) {
       {market === 'domestic' ? (
         <div className="paper-content"><Practice symbols={symbols} alerts={alerts} anomalies={anomalies} /></div>
       ) : (
-        <OverseasPage context="paper" />
+        <OverseasPractice />
       )}
     </main>
   )
