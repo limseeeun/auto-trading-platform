@@ -146,3 +146,21 @@ def test_cache_avoids_repeated_vault_calls(monkeypatch):
     for _ in range(5):
         user_keys.load(1, "mock")
     assert len(calls) == 1
+
+
+def test_team_key_is_not_shown_as_registered(client, monkeypatch):
+    """개발용 팀 키로 주문이 나가도 화면에는 '미등록'이라 본인 키 입력칸이 보여야 한다"""
+    monkeypatch.setattr(credentials.settings, "kiwoom_dev_use_team_key", True)
+    monkeypatch.setattr(credentials.platform, "team_env", lambda: "mock")
+    monkeypatch.setattr(credentials.platform, "team_credentials",
+                        lambda: user_keys.KiwoomCredentials("mock-app", "mock-secret", "mock"))
+    monkeypatch.setattr(credentials.platform, "team_client", lambda: None)  # 팀 공용 클라이언트 대신 가짜 키움 서버로
+    keys = client.get("/trading/kiwoom/settings").json()["keys"]
+    assert keys["mock"] == {"registered": False, "key_id": None, "team_key": True}
+    assert keys["real"]["team_key"] is False  # 실전 서버에는 팀 키를 쓰지 않는다
+    res = client.post("/trading/kiwoom/activate", json={"confirm": "모의투자를 시작합니다"})
+    assert res.status_code == 200, res.text  # 주문·활성화는 지금처럼 팀 키로 된다
+
+    keys = register(client).json()["keys"]  # 본인 키를 등록하면 본인 키가 우선
+    assert keys["mock"]["registered"] is True and keys["mock"]["team_key"] is False
+    assert credentials.get_credentials(client.user_id, "mock").app_key == APP_KEY

@@ -85,14 +85,21 @@ class KillSwitchIn(BaseModel):
 
 
 def _keys(user_id: int) -> dict:
-    """서버별 등록된 키가 있는지 (실전=주계좌 / 모의투자 계좌). 키 원문은 내보내지 않는다"""
+    """서버별 본인 키가 등록됐는지 (실전=주계좌 / 모의투자 계좌). 키 원문은 내보내지 않는다
+
+    team_key: 본인 키가 없어 개발용 팀 모의 키(KIWOOM_DEV_USE_TEAM_KEY)로 주문이 나가는 상태.
+    이때 registered는 False라서 화면에 키 입력칸이 그대로 보인다
+    """
     out = {}
     for env in ("mock", "real"):
         try:
             creds = credentials.get_credentials(user_id, env)
         except ValueError:  # 키의 서버가 요청과 다름
             creds = None
-        out[env] = {"registered": creds is not None, "key_id": creds.key_id[:6] if creds else None}
+        team = creds is not None and creds == credentials.dev_provider(user_id, env) \
+            and user_keys.load(user_id, env) is None
+        own = None if team else creds
+        out[env] = {"registered": own is not None, "key_id": own.key_id[:6] if own else None, "team_key": team}
     return out
 
 

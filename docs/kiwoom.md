@@ -76,6 +76,8 @@ get_credentials(user_id: int, env: "mock" | "real") -> KiwoomCredentials | None
 - 실거래가 켜진 서버의 키를 바꾸거나 지우면 실거래가 꺼진다 → 확인 문구·연결 확인을 다시 거친다
 - `app/main.py`가 `credentials.set_provider(user_keys.provider)`로 연결 (`app/trading/user_keys.py`). 조회 결과는 30초 기억
 - 본인 키가 없고 `KIWOOM_DEV_USE_TEAM_KEY=true`이면 팀 키(.env)를 쓴다 (팀 키가 모의 서버일 때만, 실전은 불가)
+  - 개발용이다. 시연·배포 때는 `false`로 둔다
+  - 이때 설정 응답의 `keys.mock`은 `registered: false, team_key: true` (화면엔 미등록으로 보이고 키 입력칸이 남는다)
 - Vault에 연결할 수 없으면 키가 없는 것으로 보고 팀 키로 바꿔 쓰지 않는다 (다른 계좌로 주문이 나가지 않게)
 
 ## 체결 실시간 통보
