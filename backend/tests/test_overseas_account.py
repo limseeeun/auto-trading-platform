@@ -2,6 +2,7 @@ import pytest
 
 from app import db
 from app.overseas import account
+from app.overseas.master import OverseasMaster
 
 
 def test_overseas_account_buy_sell_and_snapshot(sqlite_db):
@@ -36,3 +37,17 @@ def test_overseas_account_reset(sqlite_db):
         assert snap["cash"] == 100_000.0
         assert snap["positions"] == []
         assert snap["trades"] == []
+
+
+def test_overseas_master_parses_only_stocks():
+    stock = "US\tNAS\tNAS\tNASDAQ\tAAPL\tAAPL\t애플\tApple Inc\t2\tUSD"
+    etf = "US\tNAS\tNAS\tNASDAQ\tQQQ\tQQQ\t인베스코QQQ\tInvesco QQQ\t3\tUSD"
+    rows = OverseasMaster.parse(f"{stock}\n{etf}\n".encode("cp949"), "NAS")
+    assert rows == [
+        {
+            "symbol": "AAPL",
+            "name": "애플",
+            "english_name": "Apple Inc",
+            "exchange": "NAS",
+        }
+    ]

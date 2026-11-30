@@ -1,5 +1,6 @@
 """교육용 해외주식 조회: 한국투자 지연 시세 + 공개 기준환율."""
 
+import zipfile
 from datetime import datetime
 from typing import Literal
 from zoneinfo import ZoneInfo
@@ -12,6 +13,7 @@ from app.api.strategies import SessionDep
 from app.auth.deps import CurrentUser
 from app.history.kis_minutes import KisMinuteError
 from app.overseas import account
+from app.overseas.master import OverseasMaster
 
 router = APIRouter(prefix="/overseas", tags=["overseas"])
 POPULAR = (
@@ -20,8 +22,33 @@ POPULAR = (
     ("NVDA", "NVIDIA", "NAS"),
     ("TSLA", "Tesla", "NAS"),
     ("AMZN", "Amazon", "NAS"),
+    ("GOOGL", "Alphabet", "NAS"),
+    ("META", "Meta Platforms", "NAS"),
+    ("AVGO", "Broadcom", "NAS"),
+    ("NFLX", "Netflix", "NAS"),
+    ("AMD", "AMD", "NAS"),
+    ("COST", "Costco", "NAS"),
+    ("ADBE", "Adobe", "NAS"),
+    ("PEP", "PepsiCo", "NAS"),
+    ("CSCO", "Cisco", "NAS"),
+    ("INTC", "Intel", "NAS"),
+    ("JPM", "JPMorgan Chase", "NYS"),
+    ("V", "Visa", "NYS"),
+    ("MA", "Mastercard", "NYS"),
+    ("WMT", "Walmart", "NYS"),
+    ("KO", "Coca-Cola", "NYS"),
+    ("DIS", "Walt Disney", "NYS"),
 )
 POPULAR_BY_SYMBOL = {symbol: (name, exchange) for symbol, name, exchange in POPULAR}
+master = OverseasMaster()
+
+
+async def _meta(symbol: str) -> tuple[str, str] | None:
+    try:
+        found = await master.get(symbol)
+    except (httpx.HTTPError, OSError, ValueError, zipfile.BadZipFile):
+        found = None
+    return (found["name"], found["exchange"]) if found else POPULAR_BY_SYMBOL.get(symbol)
 
 
 class OrderIn(BaseModel):
@@ -51,7 +78,7 @@ async def usd_krw_rate() -> tuple[float | None, str | None]:
 async def _quotes(request: Request, symbols: list[str]) -> dict[str, dict]:
     result = {}
     for symbol in symbols:
-        meta = POPULAR_BY_SYMBOL.get(symbol)
+        meta = await _meta(symbol)
         if meta is None:
             continue
         try:
@@ -64,10 +91,27 @@ async def _quotes(request: Request, symbols: list[str]) -> dict[str, dict]:
 
 
 @router.get("/overview")
-async def overview(request: Request, user: CurrentUser):
+async def overview(request: Request, user: CurrentUser, q: str = "", exchange: str = "", limit: int = 20):
     rate, rate_date = await usd_krw_rate()
+    candidates = []
+    source = "popular"
+    master_failed = False
+    try:
+        if q or exchange:
+            candidates = await master.search(q, exchange, min(max(limit, 1), 30))
+            source = "kis_master"
+    except (httpx.HTTPError, OSError, ValueError, zipfile.BadZipFile):
+        source = "fallback"
+        master_failed = True
+    if (not q and not exchange) or master_failed:
+        candidates = [
+            {"symbol": symbol, "name": name, "exchange": market}
+            for symbol, name, market in POPULAR
+            if not exchange or exchange == market
+        ][: min(max(limit, 1), 30)]
     rows = []
-    for symbol, name, market in POPULAR:
+    for item in candidates:
+        symbol, name, market = item["symbol"], item["name"], item["exchange"]
         try:
             quote = await request.app.state.kis_minutes.overseas_quote(symbol, market)
         except KisMinuteError:
@@ -82,6 +126,7 @@ async def overview(request: Request, user: CurrentUser):
         "delayed": True,
         "usd_krw": rate,
         "rate_date": rate_date,
+        "stock_source": source,
         "stocks": rows,
     }
 
@@ -99,7 +144,7 @@ async def get_account(request: Request, s: SessionDep, user: CurrentUser):
 
 @router.post("/orders", status_code=201)
 async def create_order(body: OrderIn, request: Request, s: SessionDep, user: CurrentUser):
-    meta = POPULAR_BY_SYMBOL.get(body.symbol)
+    meta = await _meta(body.symbol)
     if meta is None:
         raise HTTPException(404, "지원하지 않는 해외 종목입니다")
     quotes = await _quotes(request, [body.symbol])
@@ -120,7 +165,7 @@ def reset_account(s: SessionDep, user: CurrentUser):
 
 @router.get("/chart/{symbol}")
 async def chart(symbol: str, request: Request, user: CurrentUser):
-    meta = POPULAR_BY_SYMBOL.get(symbol)
+    meta = await _meta(symbol)
     if meta is None:
         raise HTTPException(404, "지원하지 않는 해외 종목입니다")
     try:

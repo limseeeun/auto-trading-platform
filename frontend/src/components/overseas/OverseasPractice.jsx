@@ -17,27 +17,36 @@ export default function OverseasPractice() {
   const [chartKind, setChartKind] = useState('line')
   const [query, setQuery] = useState('')
   const [listTab, setListTab] = useState('all')
+  const [exchange, setExchange] = useState('')
   const [watch, setWatch] = useState([])
   const [message, setMessage] = useState(null)
   const [busy, setBusy] = useState(false)
   const explain = useExplain()
 
   const load = useCallback(async () => {
-    const [market, wallet] = await Promise.all([api.overseasOverview(), api.overseasAccount()])
+    const [market, wallet] = await Promise.all([api.overseasOverview(query, exchange), api.overseasAccount()])
     setOverview(market)
     setAccount(wallet)
-  }, [])
+  }, [query, exchange])
 
   useEffect(() => {
-    load().catch((error) => setMessage({ ok: false, text: error.message }))
-    const id = setInterval(() => load().catch(() => {}), 30000)
-    return () => clearInterval(id)
+    const id = setTimeout(
+      () => load().catch((error) => setMessage({ ok: false, text: error.message })),
+      query ? 350 : 0,
+    )
+    return () => clearTimeout(id)
   }, [load])
 
   useEffect(() => {
     setChart([])
     api.overseasChart(symbol).then(setChart).catch(() => setChart([]))
   }, [symbol])
+
+  useEffect(() => {
+    if (overview?.stocks?.length && !overview.stocks.some((row) => row.symbol === symbol)) {
+      setSymbol(overview.stocks[0].symbol)
+    }
+  }, [overview, symbol])
 
   const stock = overview?.stocks?.find((row) => row.symbol === symbol)
   const rows = overview?.stocks?.filter((row) => {
@@ -129,14 +138,14 @@ export default function OverseasPractice() {
         <section className="card stock-browser">
           <div className="card-head"><h2>종목 찾기</h2><div className="seg small-seg"><button className={listTab === 'all' ? 'on' : ''} onClick={() => setListTab('all')}>전체</button><button className={listTab === 'watch' ? 'on' : ''} onClick={() => setListTab('watch')}>★ 관심 {watch.length}</button></div></div>
           <input className="stock-search" type="search" placeholder="종목명 또는 코드 검색 (예: Apple, AAPL)" value={query} onChange={(event) => setQuery(event.target.value)} />
-          <div className="browse-filters"><div className="seg small-seg"><button className="on">나스닥 <small>{overview.stocks.length}</small></button><button disabled>뉴욕증권거래소</button></div><select aria-label="업종"><option>전체 업종</option><option>기술</option><option>소비재</option></select><select aria-label="정렬"><option>시가총액순</option><option>상승률순</option><option>하락률순</option></select></div>
-          <p className="muted small list-caption">미국 인기 종목 · 시가총액순</p>
+          <div className="browse-filters"><div className="seg small-seg"><button className={exchange === '' ? 'on' : ''} onClick={() => setExchange('')}>미국 전체</button><button className={exchange === 'NAS' ? 'on' : ''} onClick={() => setExchange('NAS')}>나스닥</button><button className={exchange === 'NYS' ? 'on' : ''} onClick={() => setExchange('NYS')}>뉴욕</button><button className={exchange === 'AMS' ? 'on' : ''} onClick={() => setExchange('AMS')}>아멕스</button></div><select aria-label="업종" disabled><option>전체 업종</option></select><select aria-label="정렬" disabled><option>검색순</option></select></div>
+          <p className="muted small list-caption">한국투자 공식 미국 종목 마스터 · 화면 표시 종목만 현재가 조회</p>
           <div className="stock-list">
             <table className="table clickable">
               <tbody>{rows.map((row) => (
                 <tr key={row.symbol} className={symbol === row.symbol ? 'active' : ''} onClick={() => setSymbol(row.symbol)}>
                   <td className="star-cell"><button className={`star ${watch.includes(row.symbol) ? 'on' : ''}`} onClick={(event) => { event.stopPropagation(); setWatch((items) => items.includes(row.symbol) ? items.filter((item) => item !== row.symbol) : [...items, row.symbol]) }}>{watch.includes(row.symbol) ? '★' : '☆'}</button></td>
-                  <td className="stock-name"><b>{row.name}</b><small>{row.symbol} · NASDAQ</small></td>
+                  <td className="stock-name"><b>{row.name}</b><small>{row.symbol} · {row.exchange}</small></td>
                   <td className="r num">${fmtNum(row.price)}</td>
                   <td className={`r num ${pctClass(row.change_pct)}`}>{fmtPct(row.change_pct)}</td>
                 </tr>
@@ -147,7 +156,7 @@ export default function OverseasPractice() {
 
         <section className="card stock-detail">
           <div className="detail-head">
-            <div><div className="detail-name"><h2>{stock?.name}</h2><button className={`star big ${watch.includes(symbol) ? 'on' : ''}`} onClick={() => setWatch((items) => items.includes(symbol) ? items.filter((item) => item !== symbol) : [...items, symbol])}>{watch.includes(symbol) ? '★' : '☆'}</button></div><span className="muted small">{symbol} · NASDAQ · 미국주식</span></div>
+            <div><div className="detail-name"><h2>{stock?.name}</h2><button className={`star big ${watch.includes(symbol) ? 'on' : ''}`} onClick={() => setWatch((items) => items.includes(symbol) ? items.filter((item) => item !== symbol) : [...items, symbol])}>{watch.includes(symbol) ? '★' : '☆'}</button></div><span className="muted small">{symbol} · {stock?.exchange} · 미국주식</span></div>
             <div className="detail-price"><b>${fmtNum(stock?.price)}</b><span className={pctClass(stock?.change_pct)}>{fmtPct(stock?.change_pct)}</span></div>
           </div>
           <div className="ind-cards four"><div className="ind-card"><span>시가</span><b>${fmtNum(stock?.open)}</b></div><div className="ind-card"><span>고가</span><b className="up">${fmtNum(stock?.high)}</b></div><div className="ind-card"><span>저가</span><b className="down">${fmtNum(stock?.low)}</b></div><div className="ind-card"><span>거래량</span><b>{fmtNum(stock?.volume)}</b></div></div>
