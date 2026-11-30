@@ -5,18 +5,22 @@ place_order 순서
   → 잔고 조회 → 일일 손실 한도 → 종목 비중(매수만) → 키움 주문 → 기록
   어느 단계에서 막혀도 주문 기록(BLOCKED/REJECTED)과 사유를 남긴다.
   키움 return_code 0은 '접수'이므로 상태는 SUBMITTED. 체결은 sync_orders로 갱신한다.
+  주문을 보낸 뒤 응답을 못 받으면(시간 초과·연결 끊김) 들어갔는지 알 수 없으므로 다시 보내지 않고
+  UNKNOWN으로 남긴다. reconcile.py가 키움 주문 내역과 맞춰 SUBMITTED/FILLED/REJECTED로 바꾼다.
+  위험 제한 확인에 필요한 Redis가 안 되면 주문을 보내지 않는다 (BLOCKED risk_unavailable).
 """
 
 import asyncio
 import logging
 from datetime import datetime, time, timezone
 
+from redis.exceptions import RedisError
 from sqlalchemy import func, select
 
 from app import db
 from app.core.config import settings
 from app.kiwoom import parse, platform
-from app.kiwoom.client import KST, KiwoomCredentials, KiwoomError, KiwoomTradeApi
+from app.kiwoom.client import KST, KiwoomCredentials, KiwoomError, KiwoomTradeApi, KiwoomTransportError
 from app.market import session as market_session
 from app.trading import credentials, kill_switch, risk
 from app.trading.models import KiwoomOrder, KiwoomSetting
@@ -24,6 +28,7 @@ from app.trading.models import KiwoomOrder, KiwoomSetting
 log = logging.getLogger("uvicorn.error")
 
 OPEN_STATUSES = ("SUBMITTED", "PARTIAL")
+UNKNOWN = "UNKNOWN"  # 키움에 보냈지만 응답을 못 받아 접수 여부를 모름
 NOT_COUNTED = ("BLOCKED", "REJECTED")  # 오늘 주문 수에 세지 않는 상태
 _apis: dict[str, KiwoomTradeApi] = {}
 transport = None  # 테스트에서 가짜 키움 서버(httpx.MockTransport)로 바꾼다
@@ -114,13 +119,25 @@ async def place_order(
             raise risk.RiskBlocked("no_credentials", "등록된 키움 키가 없습니다")
         api = trade_api(creds, r)
         bal = await api.balance()
-        order.reason["daily"] = await risk.check_daily_loss(r, api, setting, user_id, bal)
+        try:
+            order.reason["daily"] = await risk.check_daily_loss(r, api, setting, user_id, bal)
+        except RedisError as e:
+            raise risk.RiskBlocked("risk_unavailable", "일일 손실 한도를 확인할 수 없어 주문하지 않았습니다") from e
         if side == "buy":
             risk.check_position(setting, bal, symbol, quantity * order.price)
-        res = await api.order(side, symbol, quantity, limit_price)
-        order.ord_no = str(res.get("ord_no") or "") or None
-        order.status = "SUBMITTED"
-        order.message = str(res.get("return_msg") or "주문 접수")[:300]
+        try:
+            res = await api.order(side, symbol, quantity, limit_price)
+        except KiwoomTransportError as e:
+            if not e.maybe_sent:
+                raise  # 연결도 못 했으면 주문이 나가지 않았다 → 아래에서 REJECTED
+            # 보낸 뒤 응답을 못 받음 → 들어갔을 수도 있으니 다시 보내지 않고 대사로 확인
+            order.status = UNKNOWN
+            order.message = "증권사 응답을 받지 못해 접수 여부를 확인하고 있어요. 같은 주문을 다시 넣지 마세요"
+            order.reason["unknown_error"] = e.message
+        else:
+            order.ord_no = str(res.get("ord_no") or "") or None
+            order.status = "SUBMITTED"
+            order.message = str(res.get("return_msg") or "주문 접수")[:300]
     except risk.RiskBlocked as e:
         order.status, order.message = "BLOCKED", e.message[:300]
         order.reason["blocked"] = e.code

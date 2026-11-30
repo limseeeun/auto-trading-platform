@@ -399,8 +399,49 @@ Idempotency-Key: <주문 확인 창을 열 때 crypto.randomUUID()로 만든 값
 
 **주문 상태 값 추가**: `UNKNOWN`
 
-- 보통 1분 안에 `SUBMITTED`, `FILLED`, `REJECTED` 중 하나로 바뀐다
+- 서버가 1분마다 키움 당일 주문체결현황과 맞춰 본다. 보통 1~2분 안에 `SUBMITTED`, `PARTIAL`, `FILLED`, `REJECTED` 중 하나로 바뀐다
+  (키움 내역에 90초 넘게 없으면 접수되지 않은 것으로 보고 `REJECTED`)
 - 바뀌면 기존 주문 알림(`type: "order"`)이 온다
+- `UNKNOWN` 주문은 주문번호가 없어서 취소·정정할 수 없다 (확인된 뒤에 가능)
+
+### 대사 결과: `POST`/`GET /trading/kiwoom/reconcile`
+
+`POST`는 지금 바로 맞춰 보고 결과를 돌려준다. `GET`은 마지막 결과 (없으면 `null`).
+화면에 꼭 붙일 필요는 없고, 관리·디버깅용이다.
+
+```json
+{
+  "user_id": 3,
+  "checked_at": "2026-12-01T01:12:03+00:00",
+  "envs": [
+    {
+      "env": "mock",
+      "resolved": [91],
+      "updated": 1,
+      "mismatches": [
+        { "order_id": 88, "kind": "filled_qty", "message": "체결 수량이 달라요: 우리 기록 2주, 증권사 0주", "local": 2, "broker": 0 }
+      ],
+      "untracked": [
+        { "ord_no": "0000099", "symbol": "000660", "side": "sell", "quantity": 1, "filled_qty": 0, "filled_price": null }
+      ]
+    }
+  ],
+  "errors": []
+}
+```
+
+| 필드 | 설명 |
+|---|---|
+| `resolved` | 이번에 상태가 확정된 `UNKNOWN` 주문 ID |
+| `updated` | 체결 수량이 갱신된 주문 수 |
+| `mismatches` | 자동으로 고치지 않은 어긋남. `kind`: `filled_qty`(체결 수량 다름), `missing_at_broker`(우리는 미체결인데 증권사 내역에 없음), `unknown_old`(전날 `UNKNOWN`이라 확인 불가) |
+| `untracked` | 증권사에는 있는데 우리 기록에 없는 주문 (키움 앱에서 직접 넣은 주문 등) |
+| `errors` | 키움 조회에 실패한 서버 |
+
+### 위험 제한 확인 불가
+
+일일 손실 한도를 확인하려면 Redis가 필요하다. Redis가 안 되면 실거래 주문을 보내지 않고
+`BLOCKED` (`block_code: risk_unavailable`)로 남긴다.
 
 **프론트 요청**
 
@@ -410,7 +451,18 @@ Idempotency-Key: <주문 확인 창을 열 때 crypto.randomUUID()로 만든 값
 ### 시세 장애 표시
 
 Kafka·Redis가 멈추면 실시간 시세가 끊긴다. 기존 `GET /health/deps`로 확인해서,
-`kafka` 또는 `redis`가 정상이 아니면 화면 상단에 "실시간 시세가 지연되고 있어요" 띠를 보여 주세요 (30초 간격 정도).
+`kafka` 또는 `redis`가 정상이 아니거나 `price_feed.stale`이 `true`이면 화면 상단에 "실시간 시세가 지연되고 있어요" 띠를 보여 주세요 (30초 간격 정도).
+
+```json
+{
+  "status": "ok",
+  "deps": { "kafka": true, "redis": true, "postgres": true, "vault": true, "ai": true },
+  "price_feed": { "last_tick_age_sec": 1.2, "stale": false }
+}
+```
+
+- `price_feed.stale`: 마지막 시세가 30초보다 오래됨 (Kafka·Redis는 살아 있는데 수집기가 멈춘 경우도 잡힌다)
+- 장애가 풀린 뒤 밀려 들어온 오래된 시세(10초 넘게 지난 시세)로는 자동매매 주문을 내지 않는다
 
 ---
 
@@ -436,7 +488,7 @@ Kafka·Redis가 멈추면 실시간 시세가 끊긴다. 기존 `GET /health/dep
 | 6 | 미체결 주문 정정 모달 (가상계좌·실거래) | 3번 | 2차 |
 | 7 | 위험 제한 설정 입력칸 2개, 오늘 주문 수 표시 | 5번 | 2차 |
 | 8 | `BLOCKED`·`MODIFIED`·`UNKNOWN` 상태 표시 | 3, 5, 7번 | 3차 |
-| 9 | 시세 지연 띠 | 7번 (`/health/deps`) | 지금 가능 |
+| 9 | 시세 지연 띠 | 7번 (`/health/deps`의 `price_feed`) | 3차 |
 
-백엔드가 단계별로 머지하면 이 표의 "백엔드 준비 순서"를 갱신한다.
+백엔드 구현은 1~3차 모두 끝났다 (PR 4개, 순서대로 머지). 머지되면 이 문단을 갱신한다.
 서버가 준비되기 전에는 이 문서의 응답 예시로 가짜 데이터를 만들어 화면부터 작업해도 된다.

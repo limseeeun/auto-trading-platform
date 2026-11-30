@@ -14,6 +14,8 @@ import logging
 import time
 from datetime import datetime
 
+from redis.exceptions import RedisError
+
 from app.history.public_data import PublicDataError, PublicStockClient
 from app.kiwoom.client import KST, KiwoomClient, KiwoomError, num
 from app.market.cache import get_latest
@@ -196,7 +198,7 @@ class StockService:
                 "종목 목록 %d개 (%.1f초, %s)", len(rows), time.monotonic() - started,
                 "캐시" if cached else self._source,
             )
-        except (KiwoomError, PublicDataError, OSError, ValueError) as e:
+        except (KiwoomError, PublicDataError, OSError, ValueError, RedisError) as e:
             self.last_error = f"종목 목록: {e}"
             self._retry_at = time.monotonic() + RETRY_SEC
             log.warning("종목 목록 실패, 가상 종목으로 대체: %s", e)
@@ -289,7 +291,10 @@ class StockService:
         master = await self.master()
         out: dict[str, dict] = {}
         if self.kiwoom and self._real:
-            cached = await self.redis.mget([QUOTE_KEY.format(code=c) for c in codes])
+            try:
+                cached = await self.redis.mget([QUOTE_KEY.format(code=c) for c in codes])
+            except RedisError:  # 캐시가 안 되면 키움에서 바로 받는다
+                cached = [None] * len(codes)
             missing = []
             for c, raw in zip(codes, cached, strict=True):
                 if raw:
@@ -311,11 +316,17 @@ class StockService:
                         q["source"] = "kiwoom"
                         out[q["symbol"]] = q
                         pipe.set(QUOTE_KEY.format(code=q["symbol"]), json.dumps(q), ex=QUOTE_TTL)
-                await pipe.execute()
+                try:
+                    await pipe.execute()
+                except RedisError:
+                    pass  # 캐시 저장만 건너뛴다
         # 가상 시세로 채울 수 있는 종목은 채운다 (키 없음 / 키움 실패)
         lacking = [c for c in codes if c not in out]
         if lacking:
-            mock = {t["symbol"]: t for t in await get_latest(self.redis)}
+            try:
+                mock = {t["symbol"]: t for t in await get_latest(self.redis)}
+            except RedisError:  # Redis가 안 되면 가상 시세 없이 (종가 → 공공데이터 순으로 대체)
+                mock = {}
             for c in lacking:
                 t = mock.get(c)
                 if t and t.get("source") in (None, "mock") and (master.get(c) or {}).get("quote"):

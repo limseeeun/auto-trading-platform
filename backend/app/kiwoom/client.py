@@ -42,6 +42,17 @@ class KiwoomError(RuntimeError):
         self.message = message
 
 
+class KiwoomTransportError(KiwoomError):
+    """연결 실패·시간 초과. maybe_sent: 요청이 키움에 닿았을 수 있음 (연결은 됐는데 응답을 못 받음)"""
+
+    def __init__(self, message: str, maybe_sent: bool):
+        super().__init__(message, "NETWORK")
+        self.maybe_sent = maybe_sent
+
+
+_NOT_SENT = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)  # 연결 전에 실패 → 보내지 않았다
+
+
 def num(value, signed: bool = False) -> float:
     """키움 응답 문자열 → 숫자. 현재가처럼 방향 부호(+/-)가 붙은 값은 signed=False면 절댓값"""
     s = str(value or "").strip().replace(",", "")
@@ -92,7 +103,9 @@ class KiwoomClient:
         try:
             return await self._http.post(path, **kw)
         except httpx.HTTPError as e:  # 연결 실패·시간 초과
-            raise KiwoomError(f"키움 서버에 연결할 수 없어요 ({type(e).__name__})") from e
+            raise KiwoomTransportError(
+                f"키움 서버에 연결할 수 없어요 ({type(e).__name__})", maybe_sent=not isinstance(e, _NOT_SENT)
+            ) from e
 
     async def _token_value(self) -> str:
         async with self._token_lock:

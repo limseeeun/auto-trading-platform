@@ -15,6 +15,7 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from pydantic import BaseModel, Field
+from redis.exceptions import RedisError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -28,7 +29,7 @@ from app.kiwoom.client import KiwoomError
 from app.market import limits as price_limits
 from app.market import session as market_session
 from app.strategy.engine import push_alert
-from app.trading import broker, credentials, kill_switch, risk
+from app.trading import broker, credentials, kill_switch, reconcile, risk
 from app.trading.models import KiwoomOrder, KiwoomSetting
 
 router = APIRouter(prefix="/trading/kiwoom", tags=["real-trading"])
@@ -229,7 +230,10 @@ async def _create_order(body: OrderIn, request: Request, user: dict) -> dict:
             raise ApiError(422, code, message, **data)
     ref = body.price
     if ref is None:  # 시장가: 실시간 시세 → 없으면 현재가 조회 (장 마감 후·막 연 종목)
-        raw = await r.hget("price:latest", body.symbol)
+        try:
+            raw = await r.hget("price:latest", body.symbol)
+        except RedisError:  # 실시간 시세 캐시가 안 되면 현재가 조회로
+            raw = None
         if raw:
             ref = json.loads(raw)["price"]
         else:
@@ -321,6 +325,19 @@ async def _modify_order(order_id: int, body: ModifyIn, request: Request, user: d
         raise ApiError(409, e.code.upper(), e.message) from e
     except KiwoomError as e:
         raise HTTPException(400, f"정정 실패: [{e.code}] {e.message}") from e
+
+
+# ---------- 대사 ----------
+@router.post("/reconcile")
+async def reconcile_now(request: Request, user: CurrentUser):
+    """지금 키움 당일 주문체결현황과 맞춰 보기 (UNKNOWN 주문 확인, 체결 갱신, 어긋남 보고). 서버도 1분마다 한다"""
+    return await reconcile.reconcile_user(request.app.state.redis, user["id"])
+
+
+@router.get("/reconcile")
+async def reconcile_last(request: Request, user: CurrentUser):
+    """마지막 대사 결과 (없으면 null)"""
+    return await reconcile.last_report(request.app.state.redis, user["id"])
 
 
 # ---------- 긴급 정지 ----------

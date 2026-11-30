@@ -2,13 +2,16 @@
 
 - price:latest  (Hash)  종목코드 → 최신 시세 JSON
 - ticks:<종목>  (List)  최근 시세 N개 (최신이 앞)
+- price:last_tick_at (String) 마지막으로 시세를 받은 시각 (유닉스 초). 시세가 끊겼는지 볼 때 쓴다
 """
 
 import json
+import time
 
 LATEST_KEY = "price:latest"
 TICKS_KEY = "ticks:{symbol}"
 MAX_TICKS = 300
+LAST_TICK_KEY = "price:last_tick_at"
 
 
 async def save_tick(r, tick: dict) -> None:
@@ -24,6 +27,7 @@ async def save_tick(r, tick: dict) -> None:
     pipe.hset(LATEST_KEY, tick["symbol"], data)
     pipe.lpush(key, data)
     pipe.ltrim(key, 0, MAX_TICKS - 1)
+    pipe.set(LAST_TICK_KEY, time.time())
     await pipe.execute()
 
 

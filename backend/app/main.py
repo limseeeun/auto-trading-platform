@@ -18,6 +18,7 @@ from app.market.consumer import consume_forever
 from app.price_alerts.monitor import monitor_forever as monitor_price_alerts
 from app.stocks.service import StockService
 from app.trading.executions import ExecutionWatcher
+from app.trading.reconcile import reconcile_forever
 
 log = logging.getLogger("uvicorn.error")
 
@@ -77,6 +78,8 @@ async def lifespan(app: FastAPI):
     tasks = [asyncio.create_task(consume_forever(app.state.redis))] if settings.enable_consumer else []
     if settings.kiwoom_execution_ws:  # 실거래 체결 즉시 반영·알림
         tasks.append(asyncio.create_task(ExecutionWatcher(app.state.redis).run_forever()))
+    if settings.enable_reconcile:  # 실거래 주문 대사 (UNKNOWN 확인, 체결 갱신)
+        tasks.append(asyncio.create_task(reconcile_forever(app.state.redis)))
     tasks.append(asyncio.create_task(edu.match_forever(app.state, settings.kis_replay_interval_sec)))  # 지정가 체결
     tasks.append(asyncio.create_task(monitor_price_alerts(app.state, settings.kis_replay_interval_sec)))
     if app.state.public_stocks.enabled:
