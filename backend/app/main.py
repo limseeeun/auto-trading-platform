@@ -5,10 +5,11 @@ from contextlib import asynccontextmanager
 import redis.asyncio as aioredis
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from app import db
 from app.api import auth, edu, health, market, overseas, price_alerts, stocks, strategies, timemachine, trading, ws
-from app.auth import security, vault
+from app.auth import lockout, security, vault
 from app.core.config import settings
 from app.history.kis_minutes import KisMinuteClient
 from app.history.public_data import PublicStockClient
@@ -84,6 +85,7 @@ async def lifespan(app: FastAPI):
         tasks.append(asyncio.create_task(reconcile_forever(app.state.redis)))
     tasks.append(asyncio.create_task(edu.match_forever(app.state, settings.kis_replay_interval_sec)))  # 지정가 체결
     tasks.append(asyncio.create_task(monitor_price_alerts(app.state, settings.kis_replay_interval_sec)))
+    tasks.append(asyncio.create_task(lockout.purge_forever()))  # 로그인 시도 기록 90일 뒤 삭제
     if app.state.public_stocks.enabled:
         tasks.append(asyncio.create_task(_sync_default_history(app.state.public_stocks)))
     if settings.market_source == "kiwoom":
@@ -99,6 +101,9 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="보조지표 기반 지능형 자동매매 플랫폼 API", version="0.6.0", lifespan=lifespan)
 
+# nginx(frontend 컨테이너)가 넘긴 X-Forwarded-For로 실제 접속 IP를 쓴다 (로그인 시도 제한, app/auth/lockout.py)
+# nginx가 브라우저가 보낸 값을 덮어쓰므로 화면을 거친 요청은 IP를 꾸며낼 수 없다
+app.add_middleware(ProxyHeadersMiddleware, trusted_hosts="*")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://localhost:5173", "http://localhost:3000"],
