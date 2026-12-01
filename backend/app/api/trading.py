@@ -24,6 +24,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.market import get_quote, kiwoom_limits
+from app.audit import log as audit
 from app.auth.deps import CurrentUser
 from app.core import idempotency
 from app.core.errors import ApiError
@@ -189,10 +190,11 @@ def register_key(env: Literal["mock", "real"], body: KeyIn, s: SessionDep, user:
         raise ApiError(422, "KIWOOM_KEY_INVALID",
                        "키 형식이 올바르지 않아요. 키움에서 받은 App Key·Secret Key를 그대로 붙여 넣으세요")
     try:
-        user_keys.save(user["id"], env, body.app_key, body.secret_key)
+        creds = user_keys.save(user["id"], env, body.app_key, body.secret_key)
     except user_keys.VaultUnavailable as e:
         raise ApiError(503, "KEY_STORE_UNAVAILABLE", str(e)) from e
-    return _key_changed(s, user["id"], env, "키움 키가 바뀌어 다시 활성화가 필요합니다")
+    return _key_changed(s, user["id"], env, "키움 키가 바뀌어 다시 활성화가 필요합니다",
+                        "key.registered", {"env": env, "key_id": creds.key_id[:6]})
 
 
 @router.delete("/keys/{env}")
@@ -201,15 +203,19 @@ def delete_key(env: Literal["mock", "real"], s: SessionDep, user: CurrentUser):
         user_keys.delete(user["id"], env)
     except user_keys.VaultUnavailable as e:
         raise ApiError(503, "KEY_STORE_UNAVAILABLE", str(e)) from e
-    return _key_changed(s, user["id"], env, "키움 키를 삭제해 실거래가 꺼졌습니다")
+    return _key_changed(s, user["id"], env, "키움 키를 삭제해 실거래가 꺼졌습니다", "key.deleted", {"env": env})
 
 
-def _key_changed(s: Session, user_id: int, env: str, reason: str) -> dict:
-    """켜져 있던 서버의 키가 바뀌거나 지워지면 실거래를 끈다 (다시 확인 문구·연결 확인을 거치도록)"""
+def _key_changed(s: Session, user_id: int, env: str, reason: str, action: str, detail: dict) -> dict:
+    """켜져 있던 서버의 키가 바뀌거나 지워지면 실거래를 끈다 (다시 확인 문구·연결 확인을 거치도록)
+
+    감사 로그에는 등록·삭제 사실과 key_id 앞부분만 남긴다 (키 원문은 남기지 않는다)
+    """
     st = _get_setting(s, user_id)
+    audit.add(s, user_id, "live", action, origin="manual", detail=detail)
     if st.enabled and st.env == env:
         st.enabled, st.disabled_reason = False, reason
-        s.commit()
+    s.commit()
     return _settings_out(st)
 
 
