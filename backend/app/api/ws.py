@@ -12,14 +12,20 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from app.api.strategies import visible_to
 from app.auth.security import decode_token
+from app.auth.sessions import ACCESS_COOKIE
 
 router = APIRouter()
 log = logging.getLogger("uvicorn.error")
 
 
 @router.websocket("/ws/alerts")
-async def alerts_ws(ws: WebSocket, token: str | None = None):
-    """?token=JWT 를 붙이면 내 주문 알림까지, 없으면 이상거래 알림만 받는다"""
+async def alerts_ws(ws: WebSocket):
+    """로그인 쿠키(접근 토큰)가 있으면 내 주문 알림까지, 없으면 이상거래 알림만 받는다
+
+    브라우저는 같은 주소의 WebSocket 연결에 쿠키를 자동으로 붙인다 → 토큰을 주소(?token=)에 싣지 않는다
+    (주소에 실으면 nginx·서버 접속 기록에 토큰이 남는다)
+    """
+    token = ws.cookies.get(ACCESS_COOKIE)
     user = decode_token(token) if token else None
     await ws.accept()
     pubsub = ws.app.state.redis.pubsub()

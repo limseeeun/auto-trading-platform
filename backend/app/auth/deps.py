@@ -1,22 +1,22 @@
+"""로그인 사용자 확인 (httpOnly 쿠키의 접근 토큰, app/auth/sessions.py)"""
+
 from typing import Annotated
 
-from fastapi import Depends, HTTPException
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from fastapi import Cookie, Depends, HTTPException
 
 from app.auth.security import decode_token
 
-bearer = HTTPBearer(auto_error=False)
-Creds = Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)]
+AccessCookie = Annotated[str | None, Cookie(alias="access_token")]
 
 
-def optional_user(creds: Creds) -> dict | None:
-    return decode_token(creds.credentials) if creds else None
+def optional_user(access_token: AccessCookie = None) -> dict | None:
+    return decode_token(access_token) if access_token else None
 
 
-def current_user(creds: Creds) -> dict:
-    user = optional_user(creds)
+def current_user(access_token: AccessCookie = None) -> dict:
+    user = optional_user(access_token)
     if not user:
-        raise HTTPException(401, "로그인이 필요합니다", headers={"WWW-Authenticate": "Bearer"})
+        raise HTTPException(401, "로그인이 필요합니다")
     return user
 
 

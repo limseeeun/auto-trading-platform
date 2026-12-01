@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { api, apiError } from './api.js'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { alertsSocketUrl, api, apiError, auth } from './api.js'
 
 const res = (status, statusText = '') => ({ status, statusText })
 
@@ -149,5 +149,71 @@ describe('request() 에러 변환과 Idempotency-Key 헤더', () => {
       ['/api/timemachine/sessions/abc/review?stop_loss_pct=5', 'GET'],
       ['/api/timemachine/sessions/abc/review?stop_loss_pct=10&concentration_pct=30', 'GET'],
     ])
+  })
+})
+
+describe('쿠키 로그인 (토큰은 httpOnly 쿠키로만)', () => {
+  const store = {}
+  beforeEach(() => {
+    vi.stubGlobal('localStorage', {
+      getItem: (k) => store[k] ?? null, setItem: (k, v) => { store[k] = v }, removeItem: (k) => { delete store[k] },
+    })
+    vi.stubGlobal('window', { dispatchEvent: vi.fn(), location: { protocol: 'http:', host: 'localhost:3000' } })
+  })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    for (const k of Object.keys(store)) delete store[k]
+  })
+
+  const reply = (status, body = {}) => ({ ok: status < 400, status, statusText: '', json: () => Promise.resolve(body) })
+
+  it('Authorization 헤더 없이 쿠키(same-origin)로 보낸다', async () => {
+    const fetch = vi.fn().mockResolvedValue(reply(200, { active: false }))
+    vi.stubGlobal('fetch', fetch)
+    await api.killSwitchStatus()
+    const [, init] = fetch.mock.calls[0]
+    expect(init.credentials).toBe('same-origin')
+    expect(init.headers).not.toHaveProperty('Authorization')
+  })
+
+  it('401이면 한 번 재발급하고 같은 요청을 다시 보낸다', async () => {
+    const fetch = vi.fn()
+      .mockResolvedValueOnce(reply(401))
+      .mockResolvedValueOnce(reply(200, { username: 'alice' })) // /auth/refresh
+      .mockResolvedValueOnce(reply(200, { active: true }))
+    vi.stubGlobal('fetch', fetch)
+    auth.set({ username: 'alice' })
+    expect(await api.killSwitchStatus()).toEqual({ active: true })
+    expect(fetch.mock.calls.map(([url, init]) => [url, init.method ?? 'GET'])).toEqual([
+      ['/api/trading/kill-switch', 'GET'], ['/api/auth/refresh', 'POST'], ['/api/trading/kill-switch', 'GET'],
+    ])
+    expect(auth.get()).toEqual({ username: 'alice' })
+  })
+
+  it('재발급도 실패하면 로그아웃 상태로 바꾼다', async () => {
+    const fetch = vi.fn().mockResolvedValueOnce(reply(401)).mockResolvedValueOnce(reply(401))
+    vi.stubGlobal('fetch', fetch)
+    auth.set({ username: 'alice' })
+    await expect(api.killSwitchStatus()).rejects.toMatchObject({ status: 401 })
+    expect(auth.get()).toBeNull()
+  })
+
+  it('로그인 실패(401)는 재발급하지 않는다', async () => {
+    const fetch = vi.fn().mockResolvedValue(reply(401, { detail: '아이디 또는 비밀번호가 올바르지 않습니다' }))
+    vi.stubGlobal('fetch', fetch)
+    await expect(api.login('alice', 'wrong-pass')).rejects.toThrow('아이디 또는 비밀번호')
+    expect(fetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('저장소에는 아이디만 남고 토큰은 남지 않는다', () => {
+    auth.set({ username: 'alice', access_token: 'secret-token' })
+    expect(store.auth).toBe(JSON.stringify({ username: 'alice' }))
+    store.auth = JSON.stringify({ username: 'bob', access_token: 'old-token' }) // 예전 버전이 남긴 값
+    expect(auth.get()).toEqual({ username: 'bob' })
+  })
+
+  it('WebSocket 주소에 토큰을 싣지 않는다', () => {
+    auth.set({ username: 'alice' })
+    expect(alertsSocketUrl()).toBe('ws://localhost:3000/api/ws/alerts')
   })
 })

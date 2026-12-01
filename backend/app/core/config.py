@@ -14,6 +14,7 @@ class Settings(BaseSettings):
     vault_addr: str = "http://localhost:8200"
     vault_token: str = "dev-root-token"
     jwt_secret: str = ""  # Vault에 연결할 수 없을 때만 사용
+    cookie_secure: bool = False  # https로 배포하면 true (로그인 쿠키에 Secure 속성)
     ai_service_url: str = "http://localhost:8001"
 
     # 시세 파이프라인

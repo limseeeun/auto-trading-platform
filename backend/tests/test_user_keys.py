@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 
 from app.main import app
 from app.trading import broker, credentials, user_keys
-from tests.conftest import login
+from tests.conftest import login, logout
 from tests.kiwoom_fake import FakeKiwoom
 
 APP_KEY = "my-mock-app-key-0001"
@@ -78,7 +78,7 @@ def test_invalid_format_rejected_without_echo(client):
 
 
 def test_requires_login(client):
-    client.headers.pop("Authorization")
+    logout(client)
     assert register(client).status_code == 401
     assert client.delete("/trading/kiwoom/keys/mock").status_code == 401
 

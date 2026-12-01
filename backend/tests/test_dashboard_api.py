@@ -58,7 +58,7 @@ def test_alerts_websocket(client, server):
         assert json.loads(ws.receive_text())["message"] == "이상거래"
 
 
-def test_alerts_websocket_with_token_receives_my_orders(client, server):
+def test_alerts_websocket_with_login_cookie_receives_my_orders(client, server):
     from app.auth.security import create_token
 
     pub = fakeredis.FakeRedis(server=server, decode_responses=True)
@@ -67,6 +67,7 @@ def test_alerts_websocket_with_token_receives_my_orders(client, server):
         time.sleep(0.3)
         pub.publish("alerts", json.dumps({"type": "order", "user_id": 7, "message": "내 주문"}))
 
-    with client.websocket_connect(f"/ws/alerts?token={create_token(7, 'me')}") as ws:
+    client.cookies.set("access_token", create_token(7, "me"))  # 로그인 쿠키가 WebSocket 연결에 붙는다
+    with client.websocket_connect("/ws/alerts") as ws:
         threading.Thread(target=publish_later).start()
         assert json.loads(ws.receive_text())["message"] == "내 주문"

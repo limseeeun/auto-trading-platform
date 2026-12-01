@@ -1,38 +1,61 @@
 // 백엔드 API 호출 (nginx / vite 프록시가 /api → backend 로 전달)
+//
+// 로그인 토큰은 httpOnly 쿠키로만 주고받는다 (backend/app/auth/sessions.py)
+//   - 화면 스크립트는 토큰을 읽지도 저장하지도 않는다. 같은 주소라 fetch·WebSocket에 쿠키가 자동으로 붙는다
+//   - 접근 토큰(15분)이 만료되면 401 → /auth/refresh로 한 번 새로 받고 같은 요청을 다시 보낸다
+//   - 리프레시도 실패하면 로그아웃 상태로 바꾼다
+//   - localStorage에는 화면 표시용 아이디만 둔다 (토큰 없음)
 const BASE = '/api'
 const TOKEN_KEY = 'auth'
 
-// 로그인 정보는 이 브라우저에만 저장 (사생활 보호 모드 등에서 실패해도 동작하도록 try/catch)
+// 로그인 상태(아이디)는 이 브라우저에만 저장 (사생활 보호 모드 등에서 실패해도 동작하도록 try/catch)
 export const auth = {
   get() {
     try {
-      return JSON.parse(localStorage.getItem(TOKEN_KEY)) ?? null
+      const value = JSON.parse(localStorage.getItem(TOKEN_KEY)) ?? null
+      return value?.username ? { username: value.username } : null
     } catch {
       return null
     }
   },
   set(value) {
+    const next = value?.username ? { username: value.username } : null // 토큰이 섞여 들어와도 아이디만 남긴다
     try {
-      if (value) localStorage.setItem(TOKEN_KEY, JSON.stringify(value))
+      if (next) localStorage.setItem(TOKEN_KEY, JSON.stringify(next))
       else localStorage.removeItem(TOKEN_KEY)
     } catch {
       /* 저장 실패해도 이번 세션은 메모리로 동작 */
     }
-    window.dispatchEvent(new CustomEvent('auth:change', { detail: value }))
+    window.dispatchEvent(new CustomEvent('auth:change', { detail: next }))
   },
 }
 
+// 접근 토큰 재발급. 동시에 여러 요청이 401을 받아도 한 번만 부른다
+let refreshing = null
+export function refreshSession() {
+  refreshing ??= fetch(BASE + '/auth/refresh', { method: 'POST', credentials: 'same-origin' })
+    .then((res) => res.ok)
+    .catch(() => false)
+    .finally(() => { refreshing = null })
+  return refreshing
+}
+
+// 로그인 쿠키를 붙여 보내고, 401이면 한 번만 재발급 후 다시 보낸다 (인증 API 자체는 재시도하지 않음)
+async function send(path, init) {
+  const go = () => fetch(BASE + path, { credentials: 'same-origin', ...init })
+  let res = await go()
+  if (res.status === 401 && !path.startsWith('/auth/')) {
+    if (await refreshSession()) res = await go()
+    if (res.status === 401 && auth.get()) auth.set(null) // 다시 로그인해야 함
+  }
+  return res
+}
+
 async function request(path, options = {}) {
-  const token = auth.get()?.access_token
-  const res = await fetch(BASE + path, {
+  const res = await send(path, {
     ...options,
-    headers: {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...options.headers,
-    },
+    headers: { 'Content-Type': 'application/json', ...options.headers },
   })
-  if (res.status === 401 && token) auth.set(null) // 토큰 만료 → 로그아웃
   if (!res.ok) throw apiError(res, await res.json().catch(() => ({})))
   return res.status === 204 ? null : res.json()
 }
@@ -107,9 +130,7 @@ function queryString(values = {}) {
 }
 
 async function download(path) {
-  const token = auth.get()?.access_token
-  const res = await fetch(BASE + path, { headers: token ? { Authorization: `Bearer ${token}` } : {} })
-  if (res.status === 401 && token) auth.set(null)
+  const res = await send(path, {})
   if (!res.ok) {
     const body = await res.json().catch(() => ({}))
     throw new Error(body.detail ? JSON.stringify(body.detail) : `${res.status} ${res.statusText}`)
@@ -121,6 +142,7 @@ export const api = {
   register: (username, password) =>
     request('/auth/register', { method: 'POST', body: JSON.stringify({ username, password }) }),
   login: (username, password) => request('/auth/login', { method: 'POST', body: JSON.stringify({ username, password }) }),
+  logout: () => request('/auth/logout', { method: 'POST' }),
   health: () => request('/health/deps'),
   prices: () => request('/market/prices'),
   chart: (symbol, limit = 120) => request(`/market/chart/${symbol}?limit=${limit}`),
@@ -239,8 +261,8 @@ export const api = {
   kwOrderbook: (code) => request(`/market/orderbook/${code}`), // 키움 실시간 호가
 }
 
+// 로그인 쿠키가 연결 요청에 자동으로 붙는다 (토큰을 주소에 싣지 않음)
 export function alertsSocketUrl() {
   const proto = window.location.protocol === 'https:' ? 'wss' : 'ws'
-  const token = auth.get()?.access_token
-  return `${proto}://${window.location.host}${BASE}/ws/alerts${token ? `?token=${encodeURIComponent(token)}` : ''}`
+  return `${proto}://${window.location.host}${BASE}/ws/alerts`
 }

@@ -47,12 +47,17 @@ def isolated_settings(monkeypatch):
 
 
 def login(client, username="tester", password="password123"):
-    """회원가입 후 토큰을 기본 헤더로 설정"""
+    """회원가입(이미 있으면 로그인). 로그인 쿠키는 TestClient가 기억해서 다음 요청에 붙인다"""
     res = client.post("/auth/register", json={"username": username, "password": password})
     if res.status_code == 409:
         res = client.post("/auth/login", json={"username": username, "password": password})
-    client.headers["Authorization"] = f"Bearer {res.json()['access_token']}"
+    assert res.status_code in (200, 201), res.text
     return res.json()
+
+
+def logout(client):
+    """로그인 쿠키를 지운다 (로그인 안 한 상태 시험용)"""
+    client.cookies.clear()
 
 
 @pytest.fixture

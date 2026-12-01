@@ -74,7 +74,7 @@ export default function Header({ voice, onToggleVoice, wsConnected, page, onPage
             <ShieldCheck size={16} aria-hidden />
           </button>
           <PrivacyPolicyDialog open={privacyOpen} onClose={() => setPrivacyOpen(false)} />
-          <button className="topbar-icon" onClick={() => auth.set(null)} title="로그아웃" aria-label="로그아웃">
+          <button className="topbar-icon" onClick={() => api.logout().catch(() => {}).finally(() => auth.set(null))} title="로그아웃" aria-label="로그아웃">
             <LogOut size={16} aria-hidden />
           </button>
         </div>
