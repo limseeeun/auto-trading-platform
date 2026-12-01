@@ -72,6 +72,7 @@ def test_reused_refresh_token_revokes_all(client):
     stolen = client.cookies[sessions.REFRESH_COOKIE]
     client.post("/auth/refresh")  # 진짜 사용자가 먼저 회전
     current = client.cookies[sessions.REFRESH_COOKIE]
+    age_revoked(sessions.ROTATION_GRACE + 1)  # 여러 탭 유예 시간이 지난 뒤 훔친 토큰이 온다
 
     client.cookies.clear()
     client.cookies.set(sessions.REFRESH_COOKIE, stolen)
@@ -80,6 +81,37 @@ def test_reused_refresh_token_revokes_all(client):
     client.cookies.set(sessions.REFRESH_COOKIE, current)
     assert client.post("/auth/refresh").status_code == 401  # 진짜 사용자 세션도 끊김
     assert all(r.revoked_at is not None for r in tokens())
+
+
+def age_revoked(seconds):
+    """폐기된 리프레시 토큰들의 폐기 시각을 seconds초 전으로 돌린다"""
+    with db.new_session() as s:
+        for r in s.scalars(select(RefreshToken).where(RefreshToken.revoked_at.is_not(None))):
+            r.revoked_at = datetime.now(timezone.utc) - timedelta(seconds=seconds)
+        s.commit()
+
+
+def test_two_tabs_refresh_at_once(client):
+    """탭 두 개가 같은 리프레시 토큰으로 거의 동시에 재발급해도 로그아웃되지 않는다"""
+    client.post("/auth/register", json={"username": "alice", "password": PW})
+    shared = client.cookies[sessions.REFRESH_COOKIE]
+    tab1 = client.post("/auth/refresh")
+    client.cookies.clear()
+    client.cookies.set(sessions.REFRESH_COOKIE, shared)  # 두 번째 탭은 아직 예전 토큰을 보냈다
+    tab2 = client.post("/auth/refresh")
+    assert tab1.status_code == tab2.status_code == 200
+    assert client.get("/auth/me").json()["username"] == "alice"
+    live = [r for r in tokens() if r.revoked_at is None]
+    assert len(live) == 2  # 두 탭이 받은 새 토큰 모두 살아 있다
+
+
+def test_logout_token_gets_no_grace(client):
+    """로그아웃으로 폐기된 토큰은 유예 없이 거절한다"""
+    client.post("/auth/register", json={"username": "alice", "password": PW})
+    raw = client.cookies[sessions.REFRESH_COOKIE]
+    client.post("/auth/logout")
+    client.cookies.set(sessions.REFRESH_COOKIE, raw)
+    assert client.post("/auth/refresh").status_code == 401
 
 
 def test_expired_or_missing_refresh_token(client):
