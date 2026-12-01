@@ -30,7 +30,7 @@ Kafka → 전략 엔진 / AI 이상탐지 / 화면  (모의 시세와 같은 형
    KIWOOM_APP_KEY=...
    KIWOOM_SECRET_KEY=...
    KIWOOM_BASE_URL=https://mockapi.kiwoom.com
-   KIWOOM_DEV_USE_TEAM_KEY=true   # 사용자 키 등록 기능 전까지 실거래 메뉴(모의)에서 팀 키로 주문
+   KIWOOM_DEV_USE_TEAM_KEY=true   # 본인 키를 등록하지 않은 사용자도 실거래 메뉴(모의)에서 팀 키로 주문
    MARKET_SOURCE=kiwoom           # 실시간 시세까지 볼 때 (아니면 mock 그대로)
    ```
 2. `docker compose up -d --build`
@@ -62,7 +62,7 @@ Kafka → 전략 엔진 / AI 이상탐지 / 화면  (모의 시세와 같은 형
 
 실제 응답을 테스트 데이터로 저장할 때는 계좌번호·토큰을 지우고 커밋한다.
 
-## 사용자 키 등록 담당자와의 약속
+## 사용자 키 등록 (Vault 저장)
 
 `app/trading/credentials.py`
 
@@ -70,8 +70,15 @@ Kafka → 전략 엔진 / AI 이상탐지 / 화면  (모의 시세와 같은 형
 get_credentials(user_id: int, env: "mock" | "real") -> KiwoomCredentials | None
 ```
 
-키 등록 기능(Vault 저장)을 만들면 앱 시작 시 `credentials.set_provider(내_함수)`로 연결한다.
-그 전까지는 `KIWOOM_DEV_USE_TEAM_KEY=true`이면 모든 사용자가 팀 키(.env)를 쓴다 (팀 키가 모의 서버일 때만, 실전은 불가).
+- `PUT /trading/kiwoom/keys/{mock|real}` `{"app_key", "secret_key"}`로 본인 키를 등록(바꾸기), `DELETE`로 삭제
+- 키는 Vault KV v2 `secret/kiwoom/{user_id}/{env}`에만 저장한다. DB·응답·로그에는 원문 없이 `key_id`(해시 앞부분)만
+- 바꾸거나 지울 때 이전 버전까지 지운다 (KV v2 metadata 삭제)
+- 실거래가 켜진 서버의 키를 바꾸거나 지우면 실거래가 꺼진다 → 확인 문구·연결 확인을 다시 거친다
+- `app/main.py`가 `credentials.set_provider(user_keys.provider)`로 연결 (`app/trading/user_keys.py`). 조회 결과는 30초 기억
+- 본인 키가 없고 `KIWOOM_DEV_USE_TEAM_KEY=true`이면 팀 키(.env)를 쓴다 (팀 키가 모의 서버일 때만, 실전은 불가)
+  - 개발용이다. 시연·배포 때는 `false`로 둔다
+  - 이때 설정 응답의 `keys.mock`은 `registered: false, team_key: true` (화면엔 미등록으로 보이고 키 입력칸이 남는다)
+- Vault에 연결할 수 없으면 키가 없는 것으로 보고 팀 키로 바꿔 쓰지 않는다 (다른 계좌로 주문이 나가지 않게)
 
 ## 체결 실시간 통보
 

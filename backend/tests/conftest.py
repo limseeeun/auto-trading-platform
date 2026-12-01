@@ -4,6 +4,30 @@ import pytest
 from app import db
 from app.auth import security
 from app.core.config import settings
+from app.trading import user_keys
+
+
+class FakeVault:
+    """사용자 키움 키 저장용 가짜 Vault (KV v2 경로 → 값). down=True면 연결 실패"""
+
+    def __init__(self):
+        self.store: dict[str, dict] = {}
+        self.down = False
+
+    def read_path(self, path):
+        return None if self.down else dict(self.store.get(path, {}))
+
+    def write_path(self, path, data):
+        if self.down:
+            return False
+        self.store[path] = dict(data)
+        return True
+
+    def destroy_path(self, path):
+        if self.down:
+            return False
+        self.store.pop(path, None)
+        return True
 
 
 @pytest.fixture(autouse=True)
@@ -16,7 +40,10 @@ def isolated_settings(monkeypatch):
     monkeypatch.setattr(settings, "public_data_service_key", "")  # 공공데이터도 전용 Mock 테스트에서만 호출
     monkeypatch.setattr(settings, "kis_app_key", "")  # 한국투자도 tests/test_kis_minutes.py의 가짜 응답으로만
     monkeypatch.setattr(settings, "kis_app_secret", "")
+    monkeypatch.setattr(user_keys, "vault", FakeVault())  # 사용자 키움 키도 실제 Vault에 쓰지 않는다
+    user_keys.clear_cache()
     yield
+    user_keys.clear_cache()
 
 
 def login(client, username="tester", password="password123"):

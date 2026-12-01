@@ -2,7 +2,7 @@
 
 - JWT 서명 키를 Vault에 보관한다. 없으면 새로 만들어 Vault에 저장한다
   → 백엔드를 다시 띄워도 같은 키를 쓰므로 로그인이 유지되고, 코드·.env에 키가 남지 않는다
-- 키움 API 키도 같은 경로에 저장할 예정 (Issue #4)
+- 사용자 키움 키는 사용자·서버별 경로 secret/kiwoom/{user_id}/{env}에 따로 저장한다 (app/trading/user_keys.py)
 - Vault에 연결할 수 없으면 환경변수 JWT_SECRET, 그것도 없으면 임시 키를 쓴다 (재시작 시 로그인 풀림)
 """
 
@@ -15,32 +15,54 @@ import httpx
 from app.core.config import settings
 
 log = logging.getLogger("uvicorn.error")
-PATH = "v1/secret/data/trading"
+PATH = "trading"
 
 
 def _headers() -> dict:
     return {"X-Vault-Token": settings.vault_token}
 
 
-def read_secrets() -> dict | None:
-    """Vault의 secret/trading 값. 연결 실패 시 None, 비어 있으면 {}"""
+def read_path(path: str) -> dict | None:
+    """KV v2 secret/{path} 값. 연결 실패 시 None, 없으면 {}"""
     try:
-        r = httpx.get(f"{settings.vault_addr}/{PATH}", headers=_headers(), timeout=2)
+        r = httpx.get(f"{settings.vault_addr}/v1/secret/data/{path}", headers=_headers(), timeout=2)
         if r.status_code == 404:
             return {}
         r.raise_for_status()
         return r.json()["data"]["data"]
-    except (httpx.HTTPError, KeyError, ValueError):
+    except (httpx.HTTPError, KeyError, TypeError, ValueError):
         return None
 
 
-def write_secrets(data: dict) -> bool:
+def write_path(path: str, data: dict) -> bool:
     try:
-        r = httpx.post(f"{settings.vault_addr}/{PATH}", headers=_headers(), json={"data": data}, timeout=2)
+        r = httpx.post(f"{settings.vault_addr}/v1/secret/data/{path}", headers=_headers(), json={"data": data},
+                       timeout=2)
         r.raise_for_status()
         return True
     except httpx.HTTPError:
         return False
+
+
+def destroy_path(path: str) -> bool:
+    """secret/{path}의 모든 버전을 지운다 (KV v2는 덮어써도 이전 버전이 남으므로 metadata까지 삭제)"""
+    try:
+        r = httpx.delete(f"{settings.vault_addr}/v1/secret/metadata/{path}", headers=_headers(), timeout=2)
+        if r.status_code == 404:
+            return True
+        r.raise_for_status()
+        return True
+    except httpx.HTTPError:
+        return False
+
+
+def read_secrets() -> dict | None:
+    """Vault의 secret/trading 값. 연결 실패 시 None, 비어 있으면 {}"""
+    return read_path(PATH)
+
+
+def write_secrets(data: dict) -> bool:
+    return write_path(PATH, data)
 
 
 def load_jwt_secret(retries: int = 15, delay: float = 1.0) -> tuple[str, str]:

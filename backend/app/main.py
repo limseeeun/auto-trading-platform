@@ -17,10 +17,12 @@ from app.kiwoom.watch import publish_strategy_symbols_forever
 from app.market.consumer import consume_forever
 from app.price_alerts.monitor import monitor_forever as monitor_price_alerts
 from app.stocks.service import StockService
+from app.trading import credentials, user_keys
 from app.trading.executions import ExecutionWatcher
 from app.trading.reconcile import reconcile_forever
 
 log = logging.getLogger("uvicorn.error")
+credentials.set_provider(user_keys.provider)  # 사용자 키움 키는 Vault에서 (app/trading/user_keys.py)
 
 
 def _seed_history() -> None:

@@ -11,6 +11,7 @@ import {
 import { api } from '../../api.js'
 import { fmtNum, fmtWon } from '../../format.js'
 import { useKillSwitch } from '../common/killSwitch.js'
+import ConfirmDialog from '../common/ConfirmDialog.jsx'
 import { apiErrorText } from '../common/orderErrors.js'
 import { ActivationForm, EnvPicker, RiskLimitsFields, useLiveActivation, useSettingsForm } from './KiwoomSettingsParts.jsx'
 import {
@@ -176,7 +177,7 @@ export default function KiwoomGuide({ settings, account, onChange }) {
           </p>
         )}
 
-        {def.id === 'key' && <KeyStep key={settings.env} settings={settings} note={def.pendingNote} />}
+        {def.id === 'key' && <KeyStep key={settings.env} settings={settings} note={def.note} onChange={onChange} />}
         {def.id === 'server' && (
           <ServerStep settings={settings} formApi={formApi} confirmed={met.server} locked={!!lock}
             onConfirm={() => updateStore({ server: settings.env })} />
@@ -215,21 +216,54 @@ export default function KiwoomGuide({ settings, account, onChange }) {
 }
 
 // 4단계: 키 등록 상태 + (미등록이면) 입력칸
-function KeyStep({ settings, note }) {
+//   저장하면 입력값을 바로 비운다. 에러 문장은 서버가 준 문장만 보여 준다 (입력값을 섞지 않는다)
+function KeyStep({ settings, note, onChange }) {
   // 입력값은 이 컴포넌트 상태에만 둔다. localStorage·콘솔·에러 메시지에 절대 넣지 않는다 (단계를 벗어나면 사라짐)
   const [appKey, setAppKey] = useState('')
   const [appSecret, setAppSecret] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState(null)
+  const [askDelete, setAskDelete] = useState(false)
   const key = serverKey(settings)
+  const env = settings.env
+
+  const save = async () => {
+    const [k, sec] = [appKey.trim(), appSecret.trim()]
+    setAppKey('')
+    setAppSecret('')
+    setBusy(true)
+    setError(null)
+    try {
+      onChange(await api.kwSaveKey(env, k, sec))
+    } catch (e) {
+      setError(apiErrorText(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const remove = async () => {
+    setBusy(true)
+    setError(null)
+    try {
+      onChange(await api.kwDeleteKey(env))
+      setAskDelete(false)
+    } catch (e) {
+      setError(apiErrorText(e)) // 창 안에 보여 주고 창은 닫지 않는다
+    } finally {
+      setBusy(false)
+    }
+  }
 
   return (
     <div className="kg-panel">
       <ul className="kg-keys">
-        {['mock', 'real'].map((env) => {
-          const k = settings.keys?.[env]
+        {['mock', 'real'].map((e) => {
+          const k = settings.keys?.[e]
           return (
-            <li key={env} className={env === settings.env ? 'selected' : ''}>
+            <li key={e} className={e === env ? 'selected' : ''}>
               <KeyRound size={14} aria-hidden="true" />
-              <span>{KEY_LABEL[env]}{env === settings.env && <small className="muted"> (지금 서버)</small>}</span>
+              <span>{KEY_LABEL[e]}{e === env && <small className="muted"> (지금 서버)</small>}</span>
               {k?.registered ? (
                 <span className="kg-key-ok">
                   <span className="num">{String(k.key_id ?? '').slice(0, 6)}</span>
@@ -245,13 +279,19 @@ function KeyStep({ settings, note }) {
       </ul>
 
       {key.registered ? (
-        <p className="msg-ok kg-inline">
-          <CircleCheck size={14} aria-hidden="true" />
-          {ENV_LABEL[settings.env]}에 쓸 키가 등록돼 있어요
-        </p>
+        <div className="kg-actions">
+          <p className="msg-ok kg-inline">
+            <CircleCheck size={14} aria-hidden="true" />
+            {ENV_LABEL[env]}에 쓸 키가 등록돼 있어요
+          </p>
+          <button type="button" className="btn" disabled={busy} onClick={() => (setError(null), setAskDelete(true))}>키 삭제</button>
+          <ConfirmDialog open={askDelete} title={`${KEY_LABEL[env]} 키 삭제`} tone="danger" confirmLabel="삭제"
+            busy={busy} error={error} onConfirm={remove} onCancel={() => setAskDelete(false)}>
+            <p>등록한 키를 지울까요? 실거래가 켜져 있으면 꺼지고, 다시 쓰려면 키를 새로 등록해야 해요</p>
+          </ConfirmDialog>
+        </div>
       ) : (
-        <>
-          {/* TODO(정재영 님): 키 등록 API 나오면 연결. 보낸 뒤 입력값은 바로 비우고, 응답·에러에 키 원문이 섞여 나오지 않게 할 것 */}
+        <form onSubmit={(e) => (e.preventDefault(), save())}>
           <div className="form-grid kg-key-form">
             <label>
               App Key
@@ -264,12 +304,16 @@ function KeyStep({ settings, note }) {
                 onChange={(e) => setAppSecret(e.target.value)} />
             </label>
           </div>
-          <button type="button" className="btn" disabled>키 저장</button>
+          <button type="submit" className="btn" disabled={busy || !appKey.trim() || !appSecret.trim()}>
+            {busy && <LoaderCircle size={14} className="kg-spin" aria-hidden="true" />}
+            키 저장
+          </button>
+          {error && <p className="msg-err">{error}</p>}
           <p className="muted small kg-inline">
             <Lock size={12} aria-hidden="true" />
             {note}
           </p>
-        </>
+        </form>
       )}
     </div>
   )

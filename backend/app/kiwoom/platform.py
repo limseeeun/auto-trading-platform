@@ -3,7 +3,7 @@
 - 프로세스마다 KiwoomClient 하나를 같이 쓴다 (가상계좌 연습 StockService, 실시간 시세, 개발용 주문)
   → 토큰 하나, 호출 간격 하나로 호출 제한(429)을 피한다
 - 팀 키로 만든 KiwoomClient에는 주문 메서드가 없다. 주문은 KiwoomTradeApi로만 (app/trading/broker.py)
-- 사용자 키 등록 기능이 생기기 전까지 KIWOOM_DEV_USE_TEAM_KEY=true면 팀 키로 모의 주문 (app/trading/credentials.py)
+- 본인 키를 등록하지 않은 사용자는 KIWOOM_DEV_USE_TEAM_KEY=true면 팀 키로 모의 주문 (app/trading/credentials.py)
 """
 
 import httpx

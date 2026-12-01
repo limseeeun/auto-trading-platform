@@ -50,7 +50,7 @@ export const GUIDE_STEPS = [
     short: '키 등록',
     title: '이 서비스에 키 등록하기',
     body: ['발급받은 App Key와 App Secret을 이 서비스에 등록해요. 고른 서버(모의투자/실전)에 맞는 키가 있어야 주문이 나가요.'],
-    pendingNote: '키 등록 기능은 준비 중이에요(백엔드 API 연결 예정)',
+    note: '키는 키 저장소(Vault)에만 보관하고, 화면에는 앞 6자리 식별값만 보여요',
   },
   {
     id: 'server',

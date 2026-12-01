@@ -7,7 +7,8 @@ import json
 
 import httpx
 
-VALID_KEYS = {"real-app": "real-secret", "mock-app": "mock-secret", "user-app": "user-secret"}
+VALID_KEYS = {"real-app": "real-secret", "mock-app": "mock-secret", "user-app": "user-secret",
+              "my-mock-app-key-0001": "my-mock-secret-key-0001"}  # 사용자 키 등록 API 테스트용
 
 STOCKS = {
     "0": [{"code": "005930", "name": "삼성전자", "orderWarning": "0"},
