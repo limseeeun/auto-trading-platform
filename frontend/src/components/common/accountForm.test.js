@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { passwordProblem, WITHDRAW_ITEMS, withdrawProblem } from './accountForm.js'
+import { passwordProblem, reminderText, WITHDRAW_ITEMS, withdrawProblem } from './accountForm.js'
 
 describe('비밀번호 변경 입력 검사', () => {
   const ok = { current: 'old-pass-1', next: 'new-pass-1', confirm: 'new-pass-1' }
@@ -17,4 +17,10 @@ describe('회원 탈퇴 입력 검사', () => {
     expect(withdrawProblem({ agreed: true, password: 'pw' })).toBeNull()
   })
   it('되돌릴 수 없다는 안내 포함', () => expect(WITHDRAW_ITEMS.some((t) => t.includes('되돌릴 수 없어요'))).toBe(true))
+})
+
+describe('비밀번호 변경 권유 문장', () => {
+  it('개월 단위', () => expect(reminderText({ days_since_change: 200 })).toBe('마지막으로 비밀번호를 바꾼 지 6개월이 지났어요'))
+  it('한 달 미만은 일 단위', () => expect(reminderText({ days_since_change: 12 })).toContain('12일'))
+  it('값이 없어도 깨지지 않음', () => expect(reminderText()).toContain('0일'))
 })

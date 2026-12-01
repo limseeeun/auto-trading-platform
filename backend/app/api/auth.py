@@ -1,5 +1,6 @@
 import asyncio
 import logging
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Cookie, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
@@ -9,7 +10,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.api.strategies import SessionDep
 from app.audit import log as audit
-from app.auth import lockout, sessions, withdrawal
+from app.auth import lockout, password_age, sessions, withdrawal
 from app.auth.deps import CurrentUser
 from app.auth.models import User
 from app.auth.security import hash_password, verify_password
@@ -149,12 +150,36 @@ async def change_password(body: PasswordChangeIn, request: Request, response: Re
 
     def _apply() -> dict:
         found.password_hash = hash_password(body.new_password)
+        found.password_changed_at = datetime.now(timezone.utc)
+        found.password_reminder_snoozed_at = None
         audit.add(s, found.id, "account", "password.changed", origin="manual")
         s.commit()
         sessions.revoke_all(s, found.id)
         return _session_response(s, response, found)
 
     return await asyncio.to_thread(_apply)
+
+
+# ---------- 비밀번호 변경 권유 (app/auth/password_age.py) ----------
+def _me(s, user: dict) -> User:
+    found = s.get(User, user["id"])
+    if found is None:
+        raise HTTPException(401, "로그인이 필요합니다")
+    return found
+
+
+@router.get("/password/reminder")
+def password_reminder(s: SessionDep, user: CurrentUser):
+    """오래 안 바꿨으면 due=true. 화면은 로그인 뒤 한 번 확인해 안내 창을 띄운다 (강제 아님)"""
+    return password_age.status(_me(s, user))
+
+
+@router.post("/password/reminder/snooze", status_code=204)
+def snooze_password_reminder(s: SessionDep, user: CurrentUser):
+    """"다음에 변경하기": 지금부터 다시 REMIND_DAYS 뒤에 안내"""
+    found = _me(s, user)
+    found.password_reminder_snoozed_at = datetime.now(timezone.utc)
+    s.commit()
 
 
 # ---------- 회원 탈퇴 ----------

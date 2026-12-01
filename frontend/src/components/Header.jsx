@@ -5,6 +5,7 @@ import { usePolling } from '../hooks.js'
 import { PAGES } from '../navigation.js'
 import { KillSwitchButton } from './common/KillSwitch.jsx'
 import AccountDialog from './common/AccountDialog.jsx'
+import PasswordReminder from './common/PasswordReminder.jsx'
 import { PrivacyPolicyDialog } from './common/PrivacyNotice.jsx'
 import Logo from './Logo.jsx'
 import './Header.css'
@@ -76,6 +77,7 @@ export default function Header({ voice, onToggleVoice, wsConnected, page, onPage
             <span className="topbar-username">{username}</span>
           </button>
           <AccountDialog open={accountOpen} onClose={() => setAccountOpen(false)} username={username} />
+          <PasswordReminder onChangeNow={() => setAccountOpen(true)} />
           <button className="topbar-icon" onClick={() => setPrivacyOpen(true)} title="개인정보 처리방침" aria-label="개인정보 처리방침">
             <ShieldCheck size={16} aria-hidden />
           </button>

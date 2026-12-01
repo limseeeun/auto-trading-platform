@@ -27,3 +27,11 @@ export const WITHDRAW_ITEMS = [
   '로그인 시도 기록은 계정 보호를 위해 3개월 보관한 뒤 지워요',
   '지운 정보는 되돌릴 수 없어요. 같은 아이디로 다시 가입해도 예전 정보는 돌아오지 않아요',
 ]
+
+// 비밀번호 변경 권유 창 문장 (backend/app/auth/password_age.py, 강제 아님)
+//   { days_since_change: 200 } → "마지막으로 비밀번호를 바꾼 지 6개월이 지났어요"
+export function reminderText({ days_since_change: days = 0 } = {}) {
+  const months = Math.floor(days / 30)
+  const ago = months >= 1 ? `${months}개월` : `${days}일`
+  return `마지막으로 비밀번호를 바꾼 지 ${ago}이 지났어요`
+}

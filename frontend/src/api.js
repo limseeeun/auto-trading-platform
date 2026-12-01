@@ -146,6 +146,10 @@ export const api = {
   // 비밀번호 변경: 다른 기기는 로그아웃, 지금 브라우저는 새 로그인 쿠키로 유지
   changePassword: (current, next) =>
     request('/auth/password', { method: 'POST', body: JSON.stringify({ current_password: current, new_password: next }) }),
+  // 비밀번호 변경 권유 (강제 아님): { due, changed_at, days_since_change, remind_days }
+  passwordReminder: () => request('/auth/password/reminder'),
+  // "다음에 변경하기": 다시 remind_days(180일) 뒤에 안내
+  snoozePasswordReminder: () => request('/auth/password/reminder/snooze', { method: 'POST' }),
   // 회원 탈퇴: 성공하면 서버가 로그인 쿠키를 지운다 (204)
   withdraw: (password, agreed) =>
     request('/auth/withdraw', { method: 'POST', body: JSON.stringify({ password, agreed: !!agreed }) }),
