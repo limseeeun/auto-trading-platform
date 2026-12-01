@@ -12,6 +12,7 @@ import { api } from '../../api.js'
 import { fmtNum, fmtWon } from '../../format.js'
 import { useKillSwitch } from '../common/killSwitch.js'
 import ConfirmDialog from '../common/ConfirmDialog.jsx'
+import { KEY_NOTICE } from '../common/privacyNotice.js'
 import { apiErrorText } from '../common/orderErrors.js'
 import { ActivationForm, EnvPicker, RiskLimitsFields, useLiveActivation, useSettingsForm } from './KiwoomSettingsParts.jsx'
 import {
@@ -177,7 +178,7 @@ export default function KiwoomGuide({ settings, account, onChange }) {
           </p>
         )}
 
-        {def.id === 'key' && <KeyStep key={settings.env} settings={settings} note={def.note} onChange={onChange} />}
+        {def.id === 'key' && <KeyStep key={settings.env} settings={settings} onChange={onChange} />}
         {def.id === 'server' && (
           <ServerStep settings={settings} formApi={formApi} confirmed={met.server} locked={!!lock}
             onConfirm={() => updateStore({ server: settings.env })} />
@@ -217,7 +218,7 @@ export default function KiwoomGuide({ settings, account, onChange }) {
 
 // 4단계: 키 등록 상태 + (미등록이면) 입력칸
 //   저장하면 입력값을 바로 비운다. 에러 문장은 서버가 준 문장만 보여 준다 (입력값을 섞지 않는다)
-function KeyStep({ settings, note, onChange }) {
+function KeyStep({ settings, onChange }) {
   // 입력값은 이 컴포넌트 상태에만 둔다. localStorage·콘솔·에러 메시지에 절대 넣지 않는다 (단계를 벗어나면 사라짐)
   const [appKey, setAppKey] = useState('')
   const [appSecret, setAppSecret] = useState('')
@@ -309,10 +310,11 @@ function KeyStep({ settings, note, onChange }) {
             키 저장
           </button>
           {error && <p className="msg-err">{error}</p>}
-          <p className="muted small kg-inline">
-            <Lock size={12} aria-hidden="true" />
-            {note}
-          </p>
+          <ul className="muted small kg-key-notice">
+            {KEY_NOTICE.map((t, i) => (
+              <li key={t}>{i === 1 && <Lock size={12} aria-hidden="true" />}{t}</li>
+            ))}
+          </ul>
         </form>
       )}
     </div>

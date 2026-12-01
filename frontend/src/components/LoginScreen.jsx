@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Bot, History, Moon, ShieldAlert, Sun } from 'lucide-react'
 import { api, auth } from '../api.js'
 import RiskNotice from './common/RiskNotice.jsx'
+import PrivacyNotice, { PrivacyPolicyLink } from './common/PrivacyNotice.jsx'
 import { allConsented, consentMissingText, emptyConsent } from './common/riskConsent.js'
 
 const FEATURES = [
@@ -104,11 +105,13 @@ export default function LoginScreen({ theme, onToggleTheme }) {
         </label>
         {mode === 'register' && <p className="muted small">아이디는 영문·숫자 3자 이상, 비밀번호는 8자 이상</p>}
         {mode === 'register' && <RiskNotice variant="signup" value={consent} onChange={setConsent} />}
+        {mode === 'register' && <PrivacyNotice />}
         <button className="btn btn-primary" disabled={loading || !!missing} aria-describedby={missing ? 'signup-consent-missing' : undefined}>
           {loading ? '처리 중...' : mode === 'login' ? '로그인' : '가입하고 시작하기'}
         </button>
         {missing && <p id="signup-consent-missing" className="muted small">{missing}</p>}
         {err && <p className="msg-err">{err}</p>}
+        {mode === 'login' && <PrivacyPolicyLink className="login-privacy" />}
       </form>
     </div>
   )

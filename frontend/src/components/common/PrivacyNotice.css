@@ -1,0 +1,30 @@
+/* 개인정보 안내·처리방침 (디자인 토큰만 사용: styles.css :root, RiskNotice와 같은 모양) */
+.privacy-notice {
+  display: flex; flex-direction: column; gap: var(--space-2);
+  padding: var(--space-3);
+  background: var(--card-2); color: var(--text);
+  border: 1px solid var(--line); border-radius: var(--radius);
+  text-align: left;
+}
+.pn-head { display: flex; align-items: center; gap: var(--space-2); }
+.pn-head h3 { margin: 0; font-size: var(--fs-md); font-weight: 700; color: var(--text); }
+.pn-icon { flex: none; color: var(--accent-text); }
+.pn-lead { margin: 0; font-size: var(--fs-sm); color: var(--text-sub); line-height: 1.6; }
+
+.pn-table { width: 100%; border-collapse: collapse; font-size: var(--fs-xs); line-height: 1.5; color: var(--text-sub); }
+.pn-table th, .pn-table td { padding: var(--space-1) var(--space-2); border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.pn-table th { color: var(--text); font-weight: 600; white-space: nowrap; }
+.pn-period { white-space: nowrap; color: var(--text); }
+
+.pn-link {
+  align-self: flex-start; padding: 0; border: 0; background: none; font: inherit;
+  font-size: var(--fs-sm); color: var(--accent-text); text-decoration: underline; cursor: pointer;
+}
+.pn-link:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+
+.pn-policy { display: flex; flex-direction: column; gap: var(--space-2); font-size: var(--fs-sm); color: var(--text-sub); line-height: 1.6; }
+.pn-policy ol { margin: 0; padding-left: var(--space-4); display: flex; flex-direction: column; gap: var(--space-3); }
+.pn-policy li > b { color: var(--text); }
+.pn-policy li > p { margin: var(--space-1) 0 0; }
+.pn-policy .pn-table { margin-top: var(--space-1); }
+.login-privacy { align-self: center; font-size: var(--fs-xs); }

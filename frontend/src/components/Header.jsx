@@ -1,9 +1,10 @@
-import { Activity, LogOut, Moon, Sun, Volume2, VolumeX } from 'lucide-react'
+import { Activity, LogOut, Moon, ShieldCheck, Sun, Volume2, VolumeX } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { api, auth } from '../api.js'
 import { usePolling } from '../hooks.js'
 import { PAGES } from '../navigation.js'
 import { KillSwitchButton } from './common/KillSwitch.jsx'
+import { PrivacyPolicyDialog } from './common/PrivacyNotice.jsx'
 import Logo from './Logo.jsx'
 import './Header.css'
 
@@ -18,6 +19,7 @@ const SERVICES = [
 ]
 
 export default function Header({ voice, onToggleVoice, wsConnected, page, onPage, username, theme, onToggleTheme }) {
+  const [privacyOpen, setPrivacyOpen] = useState(false)
   const { data } = usePolling(api.health, 5000)
   const deps = data?.deps ?? {}
   const items = [
@@ -68,6 +70,10 @@ export default function Header({ voice, onToggleVoice, wsConnected, page, onPage
             {username.slice(0, 1).toUpperCase()}
           </span>
           <span className="topbar-username">{username}</span>
+          <button className="topbar-icon" onClick={() => setPrivacyOpen(true)} title="개인정보 처리방침" aria-label="개인정보 처리방침">
+            <ShieldCheck size={16} aria-hidden />
+          </button>
+          <PrivacyPolicyDialog open={privacyOpen} onClose={() => setPrivacyOpen(false)} />
           <button className="topbar-icon" onClick={() => auth.set(null)} title="로그아웃" aria-label="로그아웃">
             <LogOut size={16} aria-hidden />
           </button>
