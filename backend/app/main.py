@@ -8,6 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 from app import db
+from app.api import audit as audit_api
 from app.api import auth, edu, health, market, overseas, price_alerts, stocks, strategies, timemachine, trading, ws
 from app.auth import lockout, security, vault
 from app.core.config import settings
@@ -90,6 +91,9 @@ async def lifespan(app: FastAPI):
         tasks.append(asyncio.create_task(_sync_default_history(app.state.public_stocks)))
     if settings.market_source == "kiwoom":
         tasks.append(asyncio.create_task(publish_strategy_symbols_forever(app.state.redis)))  # 실시간 구독할 전략 종목
+    from app.audit.log import purge_forever as purge_audit
+
+    tasks.append(asyncio.create_task(purge_audit()))  # 감사 로그 1년 뒤 삭제
     yield
     for task in tasks:
         task.cancel()
@@ -111,6 +115,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+app.include_router(audit_api.router)
 app.include_router(auth.router)
 app.include_router(edu.router)
 app.include_router(health.router)

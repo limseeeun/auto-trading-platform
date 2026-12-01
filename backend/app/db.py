@@ -32,6 +32,7 @@ def configure(url: str) -> None:
 
 def init_db(retries: int = 30, delay: float = 2.0) -> None:
     """테이블 생성. PostgreSQL 컨테이너가 늦게 뜰 수 있어서 재시도한다."""
+    from app.audit import log as _au  # noqa: F401 - 감사 로그 테이블과 주문 이벤트 등록
     from app.auth import models as _a  # noqa: F401 - 테이블 등록
     from app.edu import models as _e  # noqa: F401
     from app.history import models as _h  # noqa: F401
