@@ -1,4 +1,5 @@
 import asyncio
+import logging
 
 from fastapi import APIRouter, Cookie, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
@@ -7,14 +8,17 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from app.api.strategies import SessionDep
-from app.auth import lockout, sessions
+from app.audit import log as audit
+from app.auth import lockout, sessions, withdrawal
 from app.auth.deps import CurrentUser
 from app.auth.models import User
 from app.auth.security import hash_password, verify_password
 from app.core.errors import ApiError
 from app.edu import account
+from app.trading import user_keys
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+log = logging.getLogger("uvicorn.error")
 
 
 class Credentials(BaseModel):
@@ -112,3 +116,72 @@ def logout(response: Response, s: SessionDep, refresh_token: str | None = Refres
 @router.get("/me")
 def me(user: CurrentUser):
     return user
+
+
+# ---------- 비밀번호 변경 ----------
+class PasswordChangeIn(BaseModel):
+    current_password: str = Field(max_length=100)
+    new_password: str = Field(min_length=8, max_length=100)
+
+
+async def _check_password(request: Request, s, user: dict, password: str) -> User:
+    """본인 확인. 틀리면 로그인 실패와 같이 세서 5번 틀리면 15분 잠근다 (비밀번호 맞히기 방지)"""
+    r, username = request.app.state.redis, user["username"]
+    await lockout.check(r, username, _client_ip(request))
+    found, _ = await asyncio.to_thread(_verify, s, username, password)
+    if found is None:
+        if await lockout.failed(r, username):
+            raise ApiError(429, "LOGIN_LOCKED", f"비밀번호를 {lockout.MAX_FAILURES}번 틀려 계정을 잠시 잠갔어요. "
+                                                f"{lockout.LOCK_SECONDS // 60}분 뒤 다시 시도해 주세요",
+                           retry_after=lockout.LOCK_SECONDS)
+        raise ApiError(400, "PASSWORD_INCORRECT", "현재 비밀번호가 올바르지 않아요")
+    await lockout.succeeded(r, username)
+    return found
+
+
+@router.post("/password")
+async def change_password(body: PasswordChangeIn, request: Request, response: Response, s: SessionDep,
+                          user: CurrentUser):
+    """비밀번호 변경. 다른 기기의 로그인은 모두 끊고, 지금 브라우저는 새 로그인으로 이어 간다"""
+    found = await _check_password(request, s, user, body.current_password)
+    if body.new_password == body.current_password:
+        raise ApiError(422, "PASSWORD_SAME", "지금 쓰는 비밀번호와 다른 비밀번호를 입력해 주세요")
+
+    def _apply() -> dict:
+        found.password_hash = hash_password(body.new_password)
+        audit.add(s, found.id, "account", "password.changed", origin="manual")
+        s.commit()
+        sessions.revoke_all(s, found.id)
+        return _session_response(s, response, found)
+
+    return await asyncio.to_thread(_apply)
+
+
+# ---------- 회원 탈퇴 ----------
+class WithdrawIn(BaseModel):
+    password: str = Field(max_length=100)  # 본인 확인
+    agreed: bool = False  # 화면의 "탈퇴 안내를 확인했어요" 체크
+
+
+@router.post("/withdraw", status_code=204)
+async def withdraw(body: WithdrawIn, request: Request, response: Response, s: SessionDep, user: CurrentUser):
+    """회원 탈퇴 (비밀번호 확인 + 안내 확인 체크). 내 데이터를 지우고(app/auth/withdrawal.py) 로그인 쿠키를 지운다
+
+    화면에서는 지워지는 것·되돌릴 수 없음을 안내하고, 체크박스 → 비밀번호 입력 → 마지막 확인 창 순서로 받는다
+    """
+    if not body.agreed:
+        raise ApiError(422, "WITHDRAW_NOT_AGREED", "탈퇴 안내를 확인했다는 항목에 체크해 주세요")
+    found = await _check_password(request, s, user, body.password)
+    try:
+        await asyncio.to_thread(withdrawal.ensure_no_live_trading, s, found.id)
+    except withdrawal.LiveTradingActive as e:
+        raise ApiError(409, "LIVE_TRADING_ACTIVE", str(e)) from e
+    try:
+        await asyncio.to_thread(withdrawal.delete_vault_keys, found.id)  # Vault부터. 실패하면 아무것도 안 지움
+    except user_keys.VaultUnavailable as e:
+        raise ApiError(503, "KEY_STORE_UNAVAILABLE",
+                       "키 저장소에 연결할 수 없어 탈퇴하지 못했어요. 잠시 뒤 다시 시도해 주세요") from e
+    counts = await asyncio.to_thread(withdrawal.delete_db_rows, s, found.id)
+    await withdrawal.delete_redis(request.app.state.redis, found.id)
+    log.info("회원 탈퇴: user=%s 삭제 %s", found.id, counts)
+    sessions.clear_cookies(response)
