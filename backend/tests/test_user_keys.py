@@ -164,3 +164,21 @@ def test_team_key_is_not_shown_as_registered(client, monkeypatch):
     keys = register(client).json()["keys"]  # 본인 키를 등록하면 본인 키가 우선
     assert keys["mock"]["registered"] is True and keys["mock"]["team_key"] is False
     assert credentials.get_credentials(client.user_id, "mock").app_key == APP_KEY
+
+
+def test_key_register_and_delete_are_audited(client):
+    from sqlalchemy import select
+
+    from app import db
+    from app.audit.models import AuditLog
+
+    register(client)
+    client.post("/trading/kiwoom/activate", json={"confirm": "모의투자를 시작합니다"})
+    client.delete("/trading/kiwoom/keys/mock")
+    with db.new_session() as s:
+        rows = list(s.scalars(select(AuditLog).where(AuditLog.user_id == client.user_id).order_by(AuditLog.id)))
+    assert [r.action for r in rows] == ["key.registered", "live.enabled", "key.deleted", "live.disabled"]
+    key_row = rows[0]
+    assert key_row.category == "live" and key_row.origin == "manual"
+    assert key_row.detail["env"] == "mock" and len(key_row.detail["key_id"]) == 6
+    assert APP_KEY not in str([r.detail for r in rows]) and SECRET not in str([r.detail for r in rows])
