@@ -155,3 +155,7 @@
   background: var(--warn-soft); color: var(--warn); font-size: var(--fs-sm); font-weight: 600;
 }
 .kg-lock-note svg { flex: none; }
+
+/* 4단계 키 등록 안내 (문구: common/privacyNotice.js KEY_NOTICE) */
+.kg-key-notice { margin: var(--space-2) 0 0; padding-left: var(--space-4); display: flex; flex-direction: column; gap: var(--space-1); line-height: 1.6; }
+.kg-key-notice svg { vertical-align: -1px; margin-right: var(--space-1); }
