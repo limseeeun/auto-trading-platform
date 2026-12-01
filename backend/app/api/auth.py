@@ -1,15 +1,16 @@
 import asyncio
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Cookie, HTTPException, Request, Response
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from app.api.strategies import SessionDep
-from app.auth import lockout
+from app.auth import lockout, sessions
 from app.auth.deps import CurrentUser
 from app.auth.models import User
-from app.auth.security import create_token, hash_password, verify_password
+from app.auth.security import hash_password, verify_password
 from app.core.errors import ApiError
 from app.edu import account
 
@@ -26,12 +27,14 @@ class LoginIn(BaseModel):
     password: str
 
 
-def _token_response(user: User) -> dict:
-    return {"access_token": create_token(user.id, user.username), "token_type": "bearer", "username": user.username}
+def _session_response(s, response: Response, user: User) -> dict:
+    """로그인 쿠키(접근·리프레시 토큰)를 심는다. 토큰은 응답 본문에 싣지 않는다 (화면 스크립트가 읽지 못하게)"""
+    sessions.set_cookies(response, user, sessions.issue(s, user.id))
+    return {"username": user.username}
 
 
 @router.post("/register", status_code=201)
-def register(body: Credentials, s: SessionDep):
+def register(body: Credentials, response: Response, s: SessionDep):
     user = User(username=body.username, password_hash=hash_password(body.password))
     s.add(user)
     try:
@@ -41,7 +44,7 @@ def register(body: Credentials, s: SessionDep):
         raise HTTPException(409, "이미 사용 중인 아이디입니다") from e
     s.refresh(user)
     account.get_or_create(s, user.id)  # 가입하면 가상계좌(1,000만 원)를 바로 개설
-    return _token_response(user)
+    return _session_response(s, response, user)
 
 
 def _client_ip(request: Request) -> str:
@@ -58,7 +61,7 @@ def _verify(s, username: str, password: str) -> tuple[User | None, bool]:
 
 
 @router.post("/login")
-async def login(body: LoginIn, request: Request, s: SessionDep):
+async def login(body: LoginIn, request: Request, response: Response, s: SessionDep):
     """로그인. 같은 아이디로 5번 연속 실패하면 15분 잠금, 같은 IP에서 1분에 20번 넘게 시도하면 잠시 막음 (lockout.py)"""
     r, ip, username = request.app.state.redis, _client_ip(request), body.username
     try:
@@ -80,7 +83,30 @@ async def login(body: LoginIn, request: Request, s: SessionDep):
         raise HTTPException(401, "아이디 또는 비밀번호가 올바르지 않습니다")
     await asyncio.to_thread(lockout.record, s, username, user.id, ip, True, "ok")
     await lockout.succeeded(r, username)
-    return _token_response(user)
+    return await asyncio.to_thread(_session_response, s, response, user)
+
+
+RefreshCookie = Cookie(default=None, alias=sessions.REFRESH_COOKIE)
+
+
+@router.post("/refresh")
+def refresh(response: Response, s: SessionDep, refresh_token: str | None = RefreshCookie):
+    """접근 토큰이 만료되면 화면이 부른다. 리프레시 토큰을 새 것으로 바꾸고 두 쿠키를 다시 심는다"""
+    rotated = sessions.rotate(s, refresh_token)
+    if rotated is None:  # 예외로 올리면 쿠키 삭제가 빠지므로 응답을 직접 만든다
+        expired = JSONResponse({"detail": "다시 로그인해 주세요"}, status_code=401)
+        sessions.clear_cookies(expired)
+        return expired
+    user, new_refresh = rotated
+    sessions.set_cookies(response, user, new_refresh)
+    return {"username": user.username}
+
+
+@router.post("/logout", status_code=204)
+def logout(response: Response, s: SessionDep, refresh_token: str | None = RefreshCookie):
+    """리프레시 토큰을 폐기하고 쿠키를 지운다 (로그인하지 않았어도 204)"""
+    sessions.revoke(s, refresh_token)
+    sessions.clear_cookies(response)
 
 
 @router.get("/me")

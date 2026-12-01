@@ -28,3 +28,17 @@ class LoginAttempt(Base):
     reason: Mapped[str] = mapped_column(String(20))  # ok | bad_password | unknown_user | locked | rate_limited
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True,
                                                  default=lambda: datetime.now(timezone.utc))
+
+
+class RefreshToken(Base):
+    """리프레시 토큰 (원문은 쿠키에만, DB에는 SHA-256 해시만). 쓸 때마다 새 토큰으로 바꾼다 (app/auth/sessions.py)"""
+
+    __tablename__ = "refresh_tokens"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(Integer, index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    revoked_reason: Mapped[str | None] = mapped_column(String(10), nullable=True)  # rotated | logout | all
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc))

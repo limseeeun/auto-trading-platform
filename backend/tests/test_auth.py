@@ -56,8 +56,10 @@ def test_register_login_me(client):
     assert client.post("/auth/register", json={"username": "a", "password": "short"}).status_code == 422
 
     assert client.post("/auth/login", json={"username": "alice", "password": "wrong-pass"}).status_code == 401
-    token = client.post("/auth/login", json={"username": "alice", "password": "password123"}).json()["access_token"]
-    assert client.get("/auth/me", headers={"Authorization": f"Bearer {token}"}).json()["username"] == "alice"
+    client.cookies.clear()
+    res = client.post("/auth/login", json={"username": "alice", "password": "password123"})
+    assert res.json() == {"username": "alice"}  # 토큰은 본문에 없고 httpOnly 쿠키로만 온다
+    assert client.get("/auth/me").json()["username"] == "alice"
 
 
 def test_register_opens_virtual_account(client):

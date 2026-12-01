@@ -14,7 +14,7 @@ from app.edu.models import EduOpenOrder, EduTrade
 from app.main import app
 from app.overseas.models import OverseasTrade
 from app.trading.models import KillSwitch, KiwoomOrder, KiwoomSetting
-from tests.conftest import login
+from tests.conftest import login, logout
 
 
 def logs(user_id=None):
@@ -165,5 +165,5 @@ def test_api_shows_only_my_logs(client):
     assert [r["action"] for r in rows] == ["paper.open", "order.created"]  # 최근 것부터, 남의 기록 없음
     assert [r["category"] for r in client.get("/audit/me?category=kiwoom").json()] == ["kiwoom"]
     assert client.get("/audit/me?category=bad").status_code == 422
-    client.headers.pop("Authorization")
+    logout(client)
     assert client.get("/audit/me").status_code == 401

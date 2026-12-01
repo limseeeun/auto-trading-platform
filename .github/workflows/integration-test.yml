@@ -39,25 +39,29 @@ jobs:
           done
           echo "시세 데이터가 Redis에 쌓이지 않음"; exit 1
 
-      - name: 인증 확인 (회원가입 → JWT 발급, 서명 키는 Vault에서)
+      - name: 인증 확인 (회원가입 → httpOnly 쿠키로 JWT 발급, 서명 키는 Vault에서)
         run: |
           code=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:8000/strategies)
           test "$code" = "401" || { echo "로그인 없이 접근 가능 ($code)"; exit 1; }
-          token=$(curl -sf -X POST http://localhost:8000/auth/register -H "Content-Type: application/json" \
-                  -d '{"username":"ci_user","password":"ci-password-123"}' | python3 -c "import sys,json;print(json.load(sys.stdin)['access_token'])")
-          echo "AUTH=Authorization: Bearer $token" >> "$GITHUB_ENV"
-          curl -sf http://localhost:8000/auth/me -H "Authorization: Bearer $token" | grep -q ci_user
+          # 토큰은 응답 본문이 아니라 쿠키로 온다 → 쿠키 파일에 저장해 이후 단계에서 쓴다 (-b "$JAR")
+          JAR="$RUNNER_TEMP/ci-cookies.txt"
+          echo "JAR=$JAR" >> "$GITHUB_ENV"
+          curl -sf -c "$JAR" -X POST http://localhost:8000/auth/register -H "Content-Type: application/json" \
+               -d '{"username":"ci_user","password":"ci-password-123"}' | grep -q '"username":"ci_user"'
+          grep -q access_token "$JAR" && grep -q refresh_token "$JAR"
+          curl -sf -b "$JAR" http://localhost:8000/auth/me | grep -q ci_user
           docker compose logs backend | grep "JWT 서명 키 출처: vault"
           docker compose exec -T vault sh -c 'VAULT_ADDR=http://127.0.0.1:8200 VAULT_TOKEN=dev-root-token vault kv get -field=jwt_secret secret/trading' > /dev/null
 
       - name: 자동매매 엔진 확인 (전략 등록 → 조건 충족 → 모의 주문 → Postgres 저장)
         run: |
+          curl -sf -b "$JAR" -c "$JAR" -X POST http://localhost:8000/auth/refresh > /dev/null  # 접근 토큰(15분) 새로 받기
           curl -sf -X POST http://localhost:8000/strategies \
-            -H "Content-Type: application/json" -H "$AUTH" \
+            -H "Content-Type: application/json" -b "$JAR" \
             -d '{"name":"CI 테스트 전략","symbol":"005930","side":"buy","quantity":1,"cooldown_sec":5,
                  "conditions":[{"left":{"name":"PRICE"},"op":">","right":0}]}'
           for i in $(seq 1 20); do
-            res=$(curl -s http://localhost:8000/orders -H "$AUTH" || true)
+            res=$(curl -s http://localhost:8000/orders -b "$JAR" || true)
             echo "$res" | head -c 300; echo
             if echo "$res" | grep -q '"FILLED"'; then exit 0; fi
             sleep 3
@@ -66,7 +70,8 @@ jobs:
 
       - name: 가상계좌 연결 확인 (가입 시 계좌 개설 → 자동 주문 체결 → 현금·보유 종목 반영)
         run: |
-          curl -sf http://localhost:8000/edu/account -H "$AUTH" | python3 -c "
+          curl -sf -b "$JAR" -c "$JAR" -X POST http://localhost:8000/auth/refresh > /dev/null  # 접근 토큰(15분) 새로 받기
+          curl -sf http://localhost:8000/edu/account -b "$JAR" | python3 -c "
           import sys, json
           a = json.load(sys.stdin)
           print('현금', a['cash'], '보유', [(p['symbol'], p['quantity']) for p in a['positions']])
@@ -79,12 +84,13 @@ jobs:
 
       - name: 가상계좌 주문 거부 확인 (보유하지 않은 종목 매도 전략 → REJECTED)
         run: |
+          curl -sf -b "$JAR" -c "$JAR" -X POST http://localhost:8000/auth/refresh > /dev/null  # 접근 토큰(15분) 새로 받기
           curl -sf -X POST http://localhost:8000/strategies \
-            -H "Content-Type: application/json" -H "$AUTH" \
+            -H "Content-Type: application/json" -b "$JAR" \
             -d '{"name":"CI 거부 전략","symbol":"000660","side":"sell","quantity":1,"cooldown_sec":60,
                  "conditions":[{"left":{"name":"PRICE"},"op":">","right":0}]}'
           for i in $(seq 1 20); do
-            res=$(curl -s http://localhost:8000/orders -H "$AUTH" || true)
+            res=$(curl -s http://localhost:8000/orders -b "$JAR" || true)
             if echo "$res" | python3 -c "
           import sys, json
           o = [x for x in json.load(sys.stdin) if x['strategy_name'] == 'CI 거부 전략']
@@ -107,16 +113,17 @@ jobs:
 
       - name: 타임머신 확인 (과거 시세 → 백테스트, 직접 매매 세션 → ai 이상거래 표시)
         run: |
+          curl -sf -b "$JAR" -c "$JAR" -X POST http://localhost:8000/auth/refresh > /dev/null  # 접근 토큰(15분) 새로 받기
           curl -sf http://localhost:8000/history/symbols | grep -q '"count"'
           presets=$(curl -sf http://localhost:8000/backtest/presets)
           body=$(echo "$presets" | python3 -c "import sys,json;p=json.load(sys.stdin)[0];print(json.dumps({'symbol':'005930','start':'2024-01-02','buy_conditions':p['buy_conditions'],'sell_conditions':p['sell_conditions']}))")
           curl -sf -X POST http://localhost:8000/backtest -H "Content-Type: application/json" -d "$body" | grep -q '"total_return_pct"'
-          sid=$(curl -sf -X POST http://localhost:8000/timemachine/sessions -H "Content-Type: application/json" -H "$AUTH" \
+          sid=$(curl -sf -X POST http://localhost:8000/timemachine/sessions -H "Content-Type: application/json" -b "$JAR" \
                 -d '{"symbol":"005380","start_date":"2024-03-04"}' | python3 -c "import sys,json;print(json.load(sys.stdin)['id'])")
-          curl -sf -X POST http://localhost:8000/timemachine/sessions/$sid/order -H "Content-Type: application/json" -H "$AUTH" -d '{"side":"buy","quantity":3}' > /dev/null
-          curl -sf -X POST http://localhost:8000/timemachine/sessions/$sid/step -H "Content-Type: application/json" -H "$AUTH" -d '{"days":30}' \
+          curl -sf -X POST http://localhost:8000/timemachine/sessions/$sid/order -H "Content-Type: application/json" -b "$JAR" -d '{"side":"buy","quantity":3}' > /dev/null
+          curl -sf -X POST http://localhost:8000/timemachine/sessions/$sid/step -H "Content-Type: application/json" -b "$JAR" -d '{"days":30}' \
             | python3 -c "import sys,json;v=json.load(sys.stdin);print(v['date'],'anomalies',len(v['anomalies']));assert v['days_passed']==30"
-          curl -sf -X POST http://localhost:8000/timemachine/sessions/$sid/finish -H "$AUTH" | grep -q '"ranking"'
+          curl -sf -X POST http://localhost:8000/timemachine/sessions/$sid/finish -b "$JAR" | grep -q '"ranking"'
 
       - name: frontend → backend 프록시 확인
         run: curl -sf http://localhost:3000/api/health
