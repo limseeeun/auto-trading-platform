@@ -1,0 +1,29 @@
+/* 내 계정 창 (디자인 토큰만 사용: styles.css :root, 위험 고지·개인정보 안내와 같은 상자 모양) */
+.account-dialog { display: flex; flex-direction: column; gap: var(--space-3); text-align: left; }
+.account-dialog > p { margin: 0; }
+.ac-user { color: var(--text); }
+
+.ac-section {
+  display: flex; flex-direction: column; gap: var(--space-2);
+  padding: var(--space-3);
+  background: var(--card-2); border: 1px solid var(--line); border-radius: var(--radius);
+}
+.ac-section h3 { display: flex; align-items: center; gap: var(--space-1); margin: 0; font-size: var(--fs-md); font-weight: 700; }
+.ac-section label { display: flex; flex-direction: column; gap: var(--space-1); font-size: var(--fs-sm); color: var(--text-sub); }
+.ac-section input[type='password'] { width: 100%; }
+.ac-section .btn { align-self: flex-start; }
+.ac-section p { margin: 0; }
+
+.ac-danger { border-color: color-mix(in srgb, var(--up) 40%, var(--line)); }
+.ac-danger h3 { color: var(--up); }
+.ac-link {
+  display: inline-flex; align-items: center; gap: var(--space-1); align-self: flex-start;
+  padding: 0; border: 0; background: none; font: inherit; font-size: var(--fs-sm); color: var(--up); cursor: pointer;
+}
+.ac-link:focus-visible { outline: 2px solid var(--accent-text); outline-offset: 2px; }
+.ac-list { margin: 0; padding-left: var(--space-4); display: flex; flex-direction: column; gap: var(--space-1); font-size: var(--fs-sm); color: var(--text-sub); line-height: 1.6; }
+.account-dialog .ac-check { flex-direction: row; align-items: center; gap: var(--space-2); color: var(--text); font-weight: 600; }
+
+.ac-final { display: flex; align-items: flex-start; gap: var(--space-2); margin: 0; color: var(--text); line-height: 1.6; }
+.ac-final svg { flex: none; margin-top: 3px; color: var(--up); }
+.ac-reminder svg { color: var(--accent-text); } /* 권유일 뿐이라 경고색(빨강) 대신 강조색 */

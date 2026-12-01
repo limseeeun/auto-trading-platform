@@ -19,11 +19,11 @@ class AuditLog(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     user_id: Mapped[int] = mapped_column(Integer, index=True)
-    # kiwoom(실거래) | paper(국내 가상계좌) | overseas(해외 가상계좌) | live(실거래 설정) | kill_switch
+    # kiwoom(실거래) | paper(국내 가상계좌) | overseas(해외 가상계좌) | live(실거래 설정) | kill_switch | account
     category: Mapped[str] = mapped_column(String(12), index=True)
     # order.created | order.status | order.fill | paper.open | paper.closed | paper.fill | paper.cancel_all
     # overseas.fill | live.enabled | live.disabled | live.settings | key.registered | key.deleted
-    # kill_switch.on | kill_switch.off
+    # kill_switch.on | kill_switch.off | password.changed
     action: Mapped[str] = mapped_column(String(24))
     origin: Mapped[str] = mapped_column(String(10))  # strategy(자동매매) | manual(직접) | system
     target_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # 주문 ID 등

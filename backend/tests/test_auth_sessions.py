@@ -106,12 +106,19 @@ def test_two_tabs_refresh_at_once(client):
 
 
 def test_logout_token_gets_no_grace(client):
-    """로그아웃으로 폐기된 토큰은 유예 없이 거절한다"""
+    """로그아웃으로 폐기된 토큰은 유예 없이 거절하지만, 다른 기기의 로그인은 끊지 않는다"""
     client.post("/auth/register", json={"username": "alice", "password": PW})
     raw = client.cookies[sessions.REFRESH_COOKIE]
     client.post("/auth/logout")
+    client.cookies.clear()
+    client.post("/auth/login", json={"username": "alice", "password": PW})  # 다른 기기에서 로그인
+    other = client.cookies[sessions.REFRESH_COOKIE]
+    client.cookies.clear()
     client.cookies.set(sessions.REFRESH_COOKIE, raw)
     assert client.post("/auth/refresh").status_code == 401
+    client.cookies.clear()
+    client.cookies.set(sessions.REFRESH_COOKIE, other)
+    assert client.post("/auth/refresh").status_code == 200
 
 
 def test_expired_or_missing_refresh_token(client):

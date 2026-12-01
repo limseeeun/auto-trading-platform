@@ -4,6 +4,8 @@ import { api, auth } from '../api.js'
 import { usePolling } from '../hooks.js'
 import { PAGES } from '../navigation.js'
 import { KillSwitchButton } from './common/KillSwitch.jsx'
+import AccountDialog from './common/AccountDialog.jsx'
+import PasswordReminder from './common/PasswordReminder.jsx'
 import { PrivacyPolicyDialog } from './common/PrivacyNotice.jsx'
 import Logo from './Logo.jsx'
 import './Header.css'
@@ -20,6 +22,7 @@ const SERVICES = [
 
 export default function Header({ voice, onToggleVoice, wsConnected, page, onPage, username, theme, onToggleTheme }) {
   const [privacyOpen, setPrivacyOpen] = useState(false)
+  const [accountOpen, setAccountOpen] = useState(false)
   const { data } = usePolling(api.health, 5000)
   const deps = data?.deps ?? {}
   const items = [
@@ -66,10 +69,15 @@ export default function Header({ voice, onToggleVoice, wsConnected, page, onPage
           {theme === 'dark' ? <Sun size={18} aria-hidden /> : <Moon size={18} aria-hidden />}
         </button>
         <div className="topbar-user">
-          <span className="avatar" aria-hidden>
-            {username.slice(0, 1).toUpperCase()}
-          </span>
-          <span className="topbar-username">{username}</span>
+          <button type="button" className="topbar-account" onClick={() => setAccountOpen(true)} title="내 계정"
+            aria-label={`내 계정 (${username})`}>
+            <span className="avatar" aria-hidden>
+              {username.slice(0, 1).toUpperCase()}
+            </span>
+            <span className="topbar-username">{username}</span>
+          </button>
+          <AccountDialog open={accountOpen} onClose={() => setAccountOpen(false)} username={username} />
+          <PasswordReminder onChangeNow={() => setAccountOpen(true)} />
           <button className="topbar-icon" onClick={() => setPrivacyOpen(true)} title="개인정보 처리방침" aria-label="개인정보 처리방침">
             <ShieldCheck size={16} aria-hidden />
           </button>

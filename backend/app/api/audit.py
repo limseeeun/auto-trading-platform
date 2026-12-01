@@ -14,7 +14,7 @@ router = APIRouter(prefix="/audit", tags=["audit"])
 @router.get("/me")
 def my_audit_logs(
     s: SessionDep, user: CurrentUser, limit: int = Query(100, ge=1, le=500),
-    category: Literal["kiwoom", "paper", "overseas", "live", "kill_switch"] | None = None,
+    category: Literal["kiwoom", "paper", "overseas", "live", "kill_switch", "account"] | None = None,
 ):
     """최근 기록부터. category로 거를 수 있다"""
     return audit.recent(s, user["id"], limit, category)

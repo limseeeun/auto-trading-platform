@@ -54,6 +54,10 @@ def init_db(retries: int = 30, delay: float = 2.0) -> None:
 
 # create_all은 이미 있는 테이블에 컬럼을 추가하지 않으므로, 기존 볼륨(pg-data)을 쓰는 환경을 위해 직접 추가한다
 _ADDED_COLUMNS = {
+    "users": {
+        "password_changed_at": "TIMESTAMP WITH TIME ZONE",
+        "password_reminder_snoozed_at": "TIMESTAMP WITH TIME ZONE",
+    },
     "strategies": {
         "user_id": "INTEGER",
         "account": "VARCHAR(10)",
