@@ -170,3 +170,15 @@
 
 /* 진행 화면의 '중간 점검' 버튼 */
 .tm-check-btn { display: inline-flex; align-items: center; gap: 6px; }
+
+/* 여러 종목 세션: 차트 종목 탭, 지적 사항의 종목 이름 */
+.rr-symbols { display: flex; flex-wrap: wrap; gap: var(--space-1); margin-bottom: var(--space-2); }
+.rr-symbols button {
+  border: 1px solid var(--line); background: var(--card-2); color: var(--text-sub); font: inherit; font-size: var(--fs-sm);
+  padding: 4px 10px; border-radius: var(--radius-pill); cursor: pointer;
+}
+.rr-symbols button.is-on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
+.rr-symbol {
+  margin-left: auto; padding: 1px 8px; border-radius: var(--radius-pill); background: var(--card-3); color: var(--text-sub);
+  font-size: var(--fs-xs); font-weight: 600;
+}

@@ -1,0 +1,369 @@
+/* 타임머신 직접 매매 (여러 종목)
+   가상매매와 구분되는 '시간 여행' 화면: 출발 게이트 → 시간 콘솔 + 3단 작업대 → 여행 결과
+   색·크기·간격은 styles.css 디자인 토큰만 쓴다 (docs/design-guide.md) */
+
+.tt-kicker {
+  display: inline-flex; align-items: center; gap: var(--space-1);
+  color: var(--accent-text); font-size: var(--fs-xs); font-weight: 700; letter-spacing: .06em;
+}
+.tt-pill {
+  display: inline-block; padding: 2px 8px; border-radius: var(--radius-pill);
+  background: var(--card-3); color: var(--text-sub); font-size: var(--fs-sm); font-weight: 600;
+}
+.tt-pill.up { background: var(--up-soft); color: var(--up); }
+.tt-pill.down { background: var(--down-soft); color: var(--down); }
+.tt-badge {
+  display: inline-block; margin-left: var(--space-2); padding: 1px 7px; border-radius: var(--radius-pill);
+  background: var(--card-3); color: var(--text-sub); font-size: var(--fs-xs); font-weight: 600;
+}
+.tt-badge.warn { background: var(--warn-soft); color: var(--warn); }
+.tt-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.tt-chip {
+  border: 1px solid var(--line); background: var(--card-2); color: var(--text-sub); font: inherit; font-size: var(--fs-md);
+  padding: 6px 12px; border-radius: var(--radius-pill); cursor: pointer;
+  transition: border-color var(--dur) var(--ease), background var(--dur) var(--ease);
+}
+.tt-chip.sm { font-size: var(--fs-sm); padding: 3px 10px; }
+.tt-chip:hover { border-color: var(--line-strong); color: var(--text); }
+.tt-chip.is-on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-text); font-weight: 600; }
+
+/* ---------- 출발 게이트 ---------- */
+.tt-gate {
+  position: relative; overflow: hidden;
+  background: var(--card); border: 1px solid var(--line); border-radius: var(--radius-lg);
+}
+.tt-gate::before {
+  content: ''; position: absolute; inset: 0 0 auto 0; height: 180px; pointer-events: none;
+  background: radial-gradient(circle at 12% 0%, var(--accent-soft), transparent 60%);
+}
+.tt-gate-head { position: relative; padding: var(--space-6) var(--space-6) var(--space-4); }
+.tt-gate-head h3 { margin: 6px 0 6px; font-size: var(--fs-2xl); letter-spacing: -.01em; }
+.tt-gate-head p { margin: 0; max-width: 620px; color: var(--text-sub); }
+.tt-gate-body {
+  position: relative; display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(320px, 1fr);
+  gap: var(--space-5); padding: 0 var(--space-6) var(--space-6);
+}
+.tt-moments h4 { margin: 0 0 var(--space-3); font-size: var(--fs-md); color: var(--text-sub); }
+.tt-moment-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: var(--space-3); }
+.tt-moment {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 6px; text-align: left;
+  min-height: 116px; padding: var(--space-4); font: inherit; color: var(--text); cursor: pointer;
+  background: var(--card-2); border: 1px solid var(--line); border-radius: var(--radius);
+  transition: border-color var(--dur) var(--ease), transform var(--dur) var(--ease), background var(--dur) var(--ease);
+}
+.tt-moment:hover { border-color: var(--line-strong); transform: translateY(-2px); }
+.tt-moment.is-on { border-color: var(--accent); background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
+.tt-moment-date { color: var(--accent-text); font-size: var(--fs-sm); font-weight: 700; }
+.tt-moment b { font-size: var(--fs-lg); }
+.tt-moment-desc { color: var(--muted); font-size: var(--fs-sm); line-height: 1.45; }
+
+/* 승차권: 도착 날짜 + 범위 막대 + 입력 */
+.tt-ticket {
+  display: flex; flex-direction: column; gap: var(--space-4);
+  padding: var(--space-5); background: var(--card-2); border: 1px dashed var(--line-strong); border-radius: var(--radius);
+}
+.tt-ticket-when { display: flex; align-items: baseline; gap: var(--space-2); flex-wrap: wrap; }
+.tt-ticket-when b { font-size: var(--fs-2xl); color: var(--text); letter-spacing: -.01em; }
+.tt-field { display: flex; flex-direction: column; gap: 6px; font-size: var(--fs-sm); color: var(--text-sub); font-weight: 600; }
+.tt-field > span { display: inline-flex; align-items: center; gap: 6px; }
+.tt-field small { font-weight: 400; }
+.tt-go { justify-content: center; padding: 12px; font-size: var(--fs-lg); border-radius: var(--radius); }
+.tt-go-hint { margin: calc(var(--space-2) * -1) 0 0; text-align: center; }
+
+/* ---------- 시간 콘솔 ---------- */
+.tt-play { display: flex; flex-direction: column; gap: var(--space-4); }
+.tt-console {
+  position: sticky; top: calc(var(--header-h) + var(--space-2)); z-index: 5;
+  display: grid; grid-template-columns: auto minmax(180px, 1fr) auto; align-items: center; gap: var(--space-5);
+  padding: var(--space-3) var(--space-5); border: 1px solid var(--line); border-radius: var(--radius-lg);
+  background: linear-gradient(100deg, var(--accent-deep), var(--card) 42%);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .18);
+}
+.tt-clock { display: flex; flex-direction: column; line-height: 1.15; }
+.tt-today { font-size: var(--fs-2xl); font-weight: 800; letter-spacing: -.02em; color: var(--text); }
+.tt-weekday { color: var(--text-sub); font-size: var(--fs-sm); }
+.tt-track { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.tt-rail { position: relative; height: 6px; border-radius: var(--radius-pill); background: var(--card-3); }
+.tt-rail i {
+  position: absolute; inset: 0 auto 0 0; border-radius: var(--radius-pill);
+  background: linear-gradient(90deg, var(--accent-soft), var(--accent)); transition: width var(--dur) var(--ease);
+}
+.tt-rail em {
+  position: absolute; top: 50%; width: 12px; height: 12px; border-radius: 50%; transform: translate(-50%, -50%);
+  background: var(--text); box-shadow: 0 0 0 4px var(--accent-soft); transition: left var(--dur) var(--ease);
+}
+.tt-track-labels { display: flex; justify-content: space-between; gap: var(--space-2); color: var(--muted); font-size: var(--fs-xs); }
+.tt-controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+button.tt-playbtn {
+  display: inline-grid; place-items: center; width: 40px; height: 40px; border-radius: 50%;
+  border: 1px solid var(--accent); background: var(--accent); color: #fff; cursor: pointer;
+  transition: transform var(--dur) var(--ease);
+}
+button.tt-playbtn:hover:not(:disabled) { transform: scale(1.06); }
+button.tt-playbtn.is-on { background: var(--accent-deep); color: var(--accent-text); }
+button.tt-playbtn:disabled { opacity: .4; cursor: not-allowed; }
+.tt-speed button { padding: 5px 10px; font-size: var(--fs-sm); }
+.tt-msg { margin: 0; }
+
+/* ---------- 3단 작업대 ---------- */
+.tt-grid {
+  display: grid; grid-template-columns: minmax(250px, 300px) minmax(0, 1fr) minmax(280px, 320px);
+  gap: var(--space-4); align-items: start;
+}
+.tt-center, .tt-side { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; }
+
+/* 그날의 시장 */
+.tt-market { display: flex; flex-direction: column; gap: var(--space-3); max-height: calc(100vh - var(--header-h) - 140px); position: sticky; top: calc(var(--header-h) + 104px); }
+.tt-market .card-head { margin-bottom: 0; }
+.tt-search {
+  display: flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-2) 0 var(--space-3);
+  background: var(--card-2); border: 1px solid var(--line); border-radius: var(--radius-md); color: var(--muted);
+}
+.tt-search:focus-within { border-color: var(--accent); }
+.tt-search input { flex: 1; min-width: 0; border: none; background: transparent; padding: 8px 0; }
+.tt-search .icon-btn { background: none; border: none; color: var(--muted); cursor: pointer; padding: 4px; }
+.tt-found { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; overflow-y: auto; }
+.tt-found button {
+  width: 100%; display: grid; grid-template-columns: 1fr auto; gap: 2px var(--space-2); text-align: left; font: inherit; color: var(--text);
+  padding: var(--space-2) var(--space-3); background: var(--card-2); border: 1px solid transparent; border-radius: var(--radius-md); cursor: pointer;
+}
+.tt-found button:hover { border-color: var(--accent); }
+.tt-found small { grid-column: 1; }
+.tt-found-cta { grid-row: 1 / span 2; grid-column: 2; align-self: center; color: var(--accent-text); font-size: var(--fs-xs); font-weight: 600; }
+.tt-tabs { display: flex; border-bottom: 1px solid var(--line); }
+.tt-tabs button {
+  flex: 1; padding: 7px 0; border: none; border-bottom: 2px solid transparent; background: none; color: var(--muted);
+  font: inherit; font-size: var(--fs-sm); cursor: pointer;
+}
+.tt-tabs button.is-on { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
+.tt-sorts { display: flex; flex-wrap: wrap; gap: 4px; }
+.tt-mlist { list-style: none; margin: 0 calc(var(--space-2) * -1); padding: 0; overflow-y: auto; min-height: 0; }
+.tt-mrow {
+  width: 100%; display: flex; align-items: center; justify-content: space-between; gap: var(--space-2);
+  padding: var(--space-2) var(--space-2); font: inherit; color: var(--text); text-align: left; cursor: pointer;
+  background: none; border: none; border-radius: var(--radius-md);
+}
+.tt-mrow:hover { background: var(--card-2); }
+.tt-mrow.is-on { background: var(--accent-soft); box-shadow: inset 3px 0 var(--accent); }
+.tt-mrow:disabled { opacity: .6; cursor: progress; }
+.tt-mname { display: flex; flex-direction: column; min-width: 0; }
+.tt-mname b { font-size: var(--fs-md); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tt-mname small { font-size: var(--fs-xs); white-space: nowrap; }
+.tt-mprice { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+.tt-mprice b { font-size: var(--fs-sm); }
+.tt-mprice .tt-pill { font-size: var(--fs-xs); padding: 1px 6px; }
+.tt-dot {
+  margin-left: 6px; padding: 0 5px; border-radius: var(--radius-pill); background: var(--accent-soft); color: var(--accent-text);
+  font-weight: 700;
+}
+
+/* 지금 보는 종목 */
+.tt-stage-head { display: flex; justify-content: space-between; align-items: flex-end; gap: var(--space-3); margin-bottom: var(--space-3); flex-wrap: wrap; }
+.tt-stage-head h2 { margin: 0 0 2px; font-size: var(--fs-xl); }
+.tt-stage-price { display: flex; align-items: center; gap: var(--space-2); }
+.tt-stage-price b { font-size: var(--fs-xl); }
+
+/* 여행 가방 */
+.tt-bag .card-head h2 { display: inline-flex; align-items: center; gap: 6px; }
+.tt-equity { display: block; font-size: var(--fs-2xl); font-weight: 800; letter-spacing: -.02em; margin-bottom: var(--space-3); }
+.tt-alloc { display: flex; height: 10px; gap: 2px; border-radius: var(--radius-pill); overflow: hidden; background: var(--card-3); }
+.tt-alloc i, .tt-alloc-legend i { display: block; }
+.tt-s0 { background: var(--accent); }
+.tt-s1 { background: color-mix(in srgb, var(--accent) 72%, var(--card)); }
+.tt-s2 { background: color-mix(in srgb, var(--accent) 50%, var(--card)); }
+.tt-s3 { background: color-mix(in srgb, var(--accent) 32%, var(--card)); }
+.tt-s4 { background: color-mix(in srgb, var(--accent) 20%, var(--card)); }
+.tt-alloc .cash, .tt-alloc-legend .cash { background: var(--line-strong); }
+.tt-alloc-legend {
+  list-style: none; margin: var(--space-2) 0 var(--space-3); padding: 0;
+  display: flex; flex-wrap: wrap; gap: 4px var(--space-3); font-size: var(--fs-xs); color: var(--text-sub);
+}
+.tt-alloc-legend li { display: inline-flex; align-items: center; gap: 5px; }
+.tt-alloc-legend i { width: 8px; height: 8px; border-radius: 2px; }
+.tt-bag-kv { padding-top: var(--space-3); border-top: 1px solid var(--line-soft); }
+.tt-holdings { list-style: none; margin: var(--space-3) 0 0; padding: var(--space-2) 0 0; border-top: 1px solid var(--line-soft); display: flex; flex-direction: column; gap: 2px; }
+.tt-holdings button {
+  width: 100%; display: flex; justify-content: space-between; gap: var(--space-2); text-align: left;
+  font: inherit; color: var(--text); background: none; border: none; border-radius: var(--radius-md); padding: 6px var(--space-2); cursor: pointer;
+}
+.tt-holdings button:hover { background: var(--card-2); }
+.tt-holdings button.is-on { background: var(--accent-soft); }
+.tt-holdings span { display: flex; flex-direction: column; }
+.tt-holdings span.r { align-items: flex-end; }
+.tt-holdings small { font-size: var(--fs-xs); }
+
+/* 주문표 */
+.tt-ticket-order { display: flex; flex-direction: column; gap: var(--space-3); }
+.tt-ticket-order .card-head { margin-bottom: 0; }
+.tt-ticket-order .notice { margin: 0; }
+.tt-qty { display: grid; grid-template-columns: 36px 1fr 36px auto; align-items: center; gap: 6px; }
+.tt-qty input { text-align: center; font-size: var(--fs-lg); font-weight: 700; }
+.tt-qty .btn { padding: 6px 0; font-size: var(--fs-lg); }
+.tt-order-btns { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); }
+.tt-order-btns .btn { padding: 10px; font-size: var(--fs-lg); }
+
+/* 여행 일지 */
+.tt-days { list-style: none; margin: 0; padding: 0 0 0 var(--space-3); border-left: 2px solid var(--line); display: flex; flex-direction: column; gap: var(--space-3); max-height: 320px; overflow-y: auto; }
+.tt-days > li { position: relative; }
+.tt-days > li::before {
+  content: ''; position: absolute; left: calc(var(--space-3) * -1 - 6px); top: 4px; width: 10px; height: 10px; border-radius: 50%;
+  background: var(--card); border: 2px solid var(--accent);
+}
+.tt-day { display: block; color: var(--accent-text); font-size: var(--fs-sm); font-weight: 700; margin-bottom: 4px; }
+.tt-days ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.tt-entry { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; font-size: var(--fs-sm); }
+.tt-side { padding: 1px 7px; border-radius: var(--radius-sm); font-size: var(--fs-xs); font-weight: 700; }
+.tt-side.up { background: var(--up-soft); }
+.tt-side.down { background: var(--down-soft); }
+.tt-entry-name { border: none; background: none; padding: 0; color: var(--text); font: inherit; font-weight: 600; cursor: pointer; }
+.tt-entry-name:hover { color: var(--accent-text); text-decoration: underline; }
+.tt-entry b { margin-left: auto; }
+
+/* ---------- 여행 결과 ---------- */
+.tt-result { display: flex; flex-direction: column; gap: var(--space-4); }
+.tt-result-hero {
+  display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.4fr) auto auto; align-items: center; gap: var(--space-5);
+  padding: var(--space-5) var(--space-6); border: 1px solid var(--line); border-radius: var(--radius-lg);
+  background: radial-gradient(circle at 0% 0%, var(--accent-soft), transparent 55%), var(--card);
+}
+.tt-result-hero h3 { margin: 6px 0 4px; font-size: var(--fs-xl); }
+.tt-result-hero p { margin: 0; }
+.tt-result-score { display: flex; flex-direction: column; gap: 2px; }
+.tt-result-score b { font-size: 40px; font-weight: 800; letter-spacing: -.03em; line-height: 1.1; }
+.tt-result-rank { display: flex; align-items: baseline; gap: 4px; color: var(--gold); }
+.tt-result-rank svg { align-self: center; }
+.tt-result-rank b { font-size: var(--fs-2xl); color: var(--text); }
+.tt-result-grid { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: var(--space-4); }
+
+:root[data-theme='light'] .tt-console { background: linear-gradient(100deg, var(--accent-soft), var(--card) 42%); box-shadow: 0 6px 18px rgba(38, 51, 77, .08); }
+:root[data-theme='light'] .tt-gate, :root[data-theme='light'] .tt-result-hero { box-shadow: 0 4px 18px rgba(38, 51, 77, .045); }
+
+@media (max-width: 1280px) {
+  .tt-grid { grid-template-columns: minmax(240px, 280px) minmax(0, 1fr); }
+  .tt-side { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; }
+}
+@media (max-width: 1000px) {
+  .tt-console { grid-template-columns: 1fr; gap: var(--space-3); position: static; }
+  .tt-controls { justify-content: flex-start; }
+  .tt-gate-body, .tt-result-grid { grid-template-columns: 1fr; }
+  .tt-result-hero { grid-template-columns: 1fr auto; }
+}
+@media (max-width: 800px) {
+  .tt-grid, .tt-side { grid-template-columns: 1fr; display: flex; flex-direction: column; }
+  .tt-market { position: static; max-height: 420px; }
+  .tt-gate-head, .tt-gate-body { padding-left: var(--space-4); padding-right: var(--space-4); }
+}
+
+/* ---------- 펼쳐 보는 달력 ---------- */
+.tt-moments { position: relative; padding: 0 var(--space-6) var(--space-5); }
+.tt-moments h4, .tt-cal-card h4 { display: flex; align-items: center; gap: 6px; }
+.tt-moment-grid { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
+.tt-moment { min-height: 0; }
+.tt-gate-body { grid-template-columns: minmax(0, 1.6fr) minmax(300px, 1fr); }
+.tt-cal-card h4 { margin: 0 0 var(--space-3); font-size: var(--fs-md); color: var(--text-sub); }
+.tt-cal { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-4); background: var(--card-2); border: 1px solid var(--line); border-radius: var(--radius); }
+.tt-cal-nav { display: flex; align-items: center; gap: var(--space-2); }
+.tt-cal-nav .icon-btn { width: 30px; height: 30px; border: 1px solid var(--line); border-radius: 50%; background: var(--card); color: var(--text); cursor: pointer; }
+.tt-cal-nav .icon-btn:disabled { opacity: .3; cursor: not-allowed; }
+.tt-cal-years { flex: 1; display: flex; justify-content: center; gap: 4px; flex-wrap: wrap; }
+.tt-cal-years button, .tt-cal-months button {
+  border: 1px solid transparent; background: none; color: var(--muted); font: inherit; cursor: pointer; border-radius: var(--radius-pill);
+}
+.tt-cal-years button { padding: 3px 12px; font-size: var(--fs-md); font-weight: 700; }
+.tt-cal-months { display: grid; grid-template-columns: repeat(12, 1fr); gap: 2px; }
+.tt-cal-months button { padding: 3px 0; font-size: var(--fs-xs); }
+.tt-cal-years button:hover, .tt-cal-months button:hover:not(:disabled) { color: var(--text); background: var(--card-3); }
+.tt-cal-years button.is-on, .tt-cal-months button.is-on { color: var(--accent-text); background: var(--accent-soft); border-color: var(--accent-soft); }
+.tt-cal-months button:disabled { opacity: .3; cursor: not-allowed; }
+.tt-cal-grid { display: grid; gap: var(--space-5); }
+.tt-cal-month h5 { margin: 0 0 var(--space-2); text-align: center; font-size: var(--fs-md); }
+.tt-cal-week { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; margin-bottom: 3px; }
+.tt-cal-week > span { text-align: center; font-size: var(--fs-xs); color: var(--muted); padding-bottom: 2px; }
+.tt-cal-week > span.sun { color: var(--up); }
+.tt-cal-week > span.sat { color: var(--down); }
+.tt-cal-day {
+  position: relative; height: 34px; border: 1px solid transparent; border-radius: var(--radius-md);
+  background: var(--card); color: var(--text); font: inherit; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; cursor: pointer;
+  transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease);
+}
+.tt-cal-day.open:hover { border-color: var(--accent); background: var(--accent-soft); }
+.tt-cal-day.closed, .tt-cal-day.out { background: none; color: var(--line-strong); cursor: default; }
+.tt-cal-day.is-past { color: var(--muted); }
+.tt-cal-day.is-now { border-color: var(--text-sub); }
+.tt-cal-day.is-on { background: var(--accent); color: #fff; font-weight: 800; border-color: var(--accent); }
+.tt-cal-day.has-mark::after {
+  content: ''; position: absolute; left: 50%; bottom: 3px; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: var(--gold);
+}
+.tt-cal-legend { display: flex; flex-wrap: wrap; gap: var(--space-3); }
+.tt-cal-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.tt-cal-legend .dot { width: 9px; height: 9px; border-radius: 3px; }
+.tt-cal-legend .dot.open { background: var(--card); border: 1px solid var(--line-strong); }
+.tt-cal-legend .dot.closed { background: none; border: 1px dashed var(--line-strong); }
+.tt-cal-legend .dot.mark { border-radius: 50%; background: var(--gold); }
+.tt-cal-legend .dot.now { background: none; border: 1px solid var(--text-sub); }
+
+/* 진행 중 '날짜로 이동' 펼침 */
+.tt-console { position: sticky; }
+.tt-jump {
+  grid-column: 1 / -1; display: flex; flex-direction: column; gap: var(--space-3);
+  padding-top: var(--space-3); border-top: 1px solid var(--line); animation: slideIn var(--dur) var(--ease);
+}
+.tt-jump-head { display: flex; justify-content: space-between; gap: var(--space-3); }
+.tt-jump-head p { margin: 2px 0 0; }
+.tt-jump-head .icon-btn { background: none; border: none; color: var(--muted); cursor: pointer; }
+.tt-jump .tt-cal { max-width: 760px; }
+
+@media (max-width: 1000px) {
+  .tt-moments { padding: 0 var(--space-4) var(--space-4); }
+  .tt-cal-grid { grid-template-columns: 1fr !important; }
+}
+
+/* ---------- 여행 기록장 ---------- */
+.tt-ticket-note { margin: 0; line-height: 1.5; }
+.tt-archive { position: relative; padding: var(--space-5) var(--space-6) var(--space-6); border-top: 1px solid var(--line); }
+.tt-archive-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-3); }
+.tt-archive-head h4 { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-size: var(--fs-md); color: var(--text-sub); }
+.tt-archive-empty { margin: 0; padding: var(--space-4); border: 1px dashed var(--line-strong); border-radius: var(--radius); text-align: center; }
+.tt-trips { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: var(--space-3); }
+.tt-trip {
+  display: flex; flex-direction: column; gap: 6px; padding: var(--space-4);
+  background: var(--card-2); border: 1px solid var(--line); border-radius: var(--radius);
+}
+.tt-trip.is-active { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+.tt-trip-top { display: flex; justify-content: space-between; align-items: center; }
+.tt-trip-top .tt-badge { margin-left: 0; }
+.tt-badge.live { background: var(--accent-soft); color: var(--accent-text); }
+.tt-trip-dates { font-size: var(--fs-md); }
+.tt-trip-money { display: flex; align-items: baseline; gap: var(--space-2); }
+.tt-trip-ret { font-size: var(--fs-xl); font-weight: 800; letter-spacing: -.02em; }
+.tt-trip-names { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tt-trip-actions { display: flex; align-items: center; gap: var(--space-2); margin-top: 4px; }
+.tt-trip-actions .btn { flex: 1; justify-content: center; }
+.tt-trip-del { display: inline-grid; place-items: center; width: 32px; height: 32px; border: 1px solid var(--line); border-radius: var(--radius-md); background: none; color: var(--muted); cursor: pointer; }
+.tt-trip-del:hover { color: var(--up); border-color: var(--up); }
+.tt-exit { color: var(--text-sub); }
+@media (max-width: 800px) { .tt-archive { padding: var(--space-4); } }
+.tt-resume {
+  position: relative; display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); flex-wrap: wrap;
+  margin: 0 var(--space-6) var(--space-4); padding: var(--space-3) var(--space-4);
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line)); border-radius: var(--radius); background: var(--accent-soft);
+  font-size: var(--fs-sm); color: var(--text-sub);
+}
+.tt-resume b { color: var(--text); }
+@media (max-width: 800px) { .tt-resume { margin: 0 var(--space-4) var(--space-4); } }
+
+/* 시간 콘솔의 시각: 그날 장 마감 시각에 서 있다 */
+.tt-now { display: flex; align-items: baseline; gap: var(--space-3); flex-wrap: wrap; }
+.tt-time {
+  display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: var(--radius-pill);
+  background: var(--card-3); color: var(--text-sub); font-size: var(--fs-sm); white-space: nowrap; align-self: center;
+}
+.tt-time b { color: var(--text); font-size: var(--fs-md); }
+.tt-time svg { color: var(--accent-text); }
+
+/* 버튼이 늘어서 콘솔을 두 줄로: [날짜·시각 | 진행 막대] / [재생·건너뛰기·점검·끝내기·나가기] */
+.tt-console { grid-template-columns: auto minmax(0, 1fr); row-gap: var(--space-3); }
+.tt-controls { grid-column: 1 / -1; justify-content: flex-start; padding-top: var(--space-3); border-top: 1px solid var(--line-soft); }
+.tt-controls .tt-exit { margin-left: auto; }
+.tt-track-labels span { white-space: nowrap; }
+.tt-market { top: calc(var(--header-h) + 160px); max-height: calc(100vh - var(--header-h) - 190px); }

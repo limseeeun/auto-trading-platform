@@ -1,161 +1,71 @@
 import { useEffect, useRef, useState } from 'react'
-import { ClipboardCheck } from 'lucide-react'
 import { api } from '../../api.js'
-import { fmtNum, fmtPct, fmtWon, pctClass } from '../../format.js'
-import { usd } from '../overseas/fx.js'
-import DailyChart, { EquityChart } from './DailyChart.jsx'
+import { fmtPct, pctClass } from '../../format.js'
+import DailyChart from './DailyChart.jsx'
 import MarketEvents from './MarketEvents.jsx'
+import MarketPanel from './MarketPanel.jsx'
 import ReviewReport, { ReviewModal } from './ReviewReport.jsx'
-import { periodLabel, sessionRange } from './overseasRange.js'
-import { tripReady } from './setupCheck.js'
-import SymbolSearch from './SymbolSearch.jsx'
+import { OrderTicket, TravelBag, TravelLog } from './TravelBag.jsx'
+import TravelConsole, { SPEEDS } from './TravelConsole.jsx'
+import TravelResult from './TravelResult.jsx'
+import TravelSetup from './TravelSetup.jsx'
+import { CALENDAR_SYMBOL, moneyOf } from './travel.js'
+import './TimeTravel.css'
 
-const SPEEDS = [
-  { label: '1일/초', ms: 1000 },
-  { label: '2일/초', ms: 500 },
-  { label: '5일/초', ms: 200 },
-]
+const MARKET_EVERY = 5 // 자동 재생 중에는 5거래일마다 그날의 시장을 다시 받는다
 
-function addDays(iso, n) {
-  const d = new Date(iso)
-  d.setDate(d.getDate() + n)
-  return d.toISOString().slice(0, 10)
-}
+const HISTORY_FROM = '2023-01-02'
+const today = () => new Date().toISOString().slice(0, 10)
 
-function Setup({ symbols, onStart, market = 'domestic' }) {
-  const [symbol, setSymbol] = useState(symbols[0]?.symbol ?? '')
-  const info = symbols.find((s) => s.symbol === symbol)
-  const [bounds, setBounds] = useState(null)
-  const min = info?.start ? addDays(info.start, 100) : bounds?.min ?? ''
-  const max = info?.end ? addDays(info.end, -40) : bounds?.max ?? ''
-  const [date, setDate] = useState(market === 'overseas' ? '' : '2024-06-03')
-  const [cash, setCash] = useState(market === 'overseas' ? 100000 : 10000000)
-  const [err, setErr] = useState(null)
-  const [busy, setBusy] = useState(false)
-  const check = tripReady({ symbol, date, cash, min, max })
-
-  useEffect(() => {
-    if (market !== 'overseas' || !symbol) return
-    setBounds(null)
-    setErr(null)
-    api.overseasHistory(symbol).then((bars) => {
-      const next = sessionRange(bars)
-      if (!next) throw new Error('타임머신에 필요한 해외 일봉이 부족합니다')
-      setBounds({ ...next, period: periodLabel(bars) })
-      setDate(next.start)
-    }).catch((e) => setErr(e.message))
-  }, [market, symbol])
-
-  const start = async () => {
-    if (!check.ok || busy) return
-    setBusy(true)
-    setErr(null)
-    try {
-      onStart(await api.tmCreate({ symbol, start_date: date, initial_cash: Number(cash), market }))
-    } catch (e) {
-      setErr(e.message)
-      setBusy(false) // 성공하면 화면이 바뀌므로 실패했을 때만 다시 누를 수 있게
-    }
-  }
-
-  return (
-    <div className="tm-setup">
-      <h3>과거 어느 날로 돌아갈까요?</h3>
-      <p className="muted">그날까지의 차트만 보고 직접 매매해 보세요. 미래 시세는 하루씩 지나야 공개됩니다.</p>
-      <div className="form-grid">
-        <label>
-          종목
-          <SymbolSearch symbols={symbols} value={symbol} onChange={setSymbol} market={market} />
-        </label>
-        <label>
-          시작일
-          <input type="date" value={date} min={min} max={max} onChange={(e) => setDate(e.target.value)} />
-        </label>
-        <label>
-          초기 자금({market === 'overseas' ? '달러' : '원'})
-          <input type="number" min="1" step={market === 'overseas' ? 10000 : 1000000} value={cash} onChange={(e) => setCash(e.target.value)} />
-        </label>
-      </div>
-      <div className="form-actions">
-        <span className="muted small">{check.ok ? '' : check.reason}</span>
-        <button className="btn btn-primary" onClick={start} disabled={!check.ok || busy}>
-          {busy ? '출발 준비 중...' : '타임머신 출발'}
-        </button>
-      </div>
-      {market === 'overseas' && bounds?.period && (
-        <p className="muted small">실제 일봉 {bounds.period} · 시작일은 {bounds.min} ~ {bounds.max} 사이에서 고를 수 있어요</p>
-      )}
-      {err && <p className="msg-err">{err}</p>}
-    </div>
-  )
-}
-
-function Result({ result, view, market, onRestart }) {
-  const max = Math.max(...result.ranking.map((r) => Math.abs(r.return_pct)), 1)
-  return (
-    <div className="tm-result">
-      <div className="card-head">
-        <h3>
-          결과: {result.period.start} ~ {result.period.end} ({result.period.days}거래일)
-        </h3>
-        <button className="btn" onClick={onRestart}>다시 하기</button>
-      </div>
-      <div className="ranking">
-        {result.ranking.map((r, i) => (
-          <div key={r.name} className={`rank-row ${r.me ? 'me' : ''}`}>
-            <span className="rank">{i + 1}</span>
-            <span className="rank-name">{r.name}</span>
-            <span className="rank-bar">
-              <i className={pctClass(r.return_pct)} style={{ width: `${(Math.abs(r.return_pct) / max) * 100}%` }} />
-            </span>
-            <b className={`num ${pctClass(r.return_pct)}`}>{fmtPct(r.return_pct)}</b>
-            <span className="muted num small">MDD {r.max_drawdown_pct == null ? '-' : fmtPct(r.max_drawdown_pct)} · {r.trades}회</span>
-          </div>
-        ))}
-      </div>
-      <EquityChart rows={result.equity} label="나의 자산" />
-      {result.review && (
-        <ReviewReport
-          review={result.review}
-          trades={view.trades}
-          chart={view.chart}
-          events={view.events}
-          market={market}
-          currency={result.currency ?? view.currency}
-          sessionId={view.id}
-        />
-      )}
-    </div>
-  )
-}
-
-export default function ManualTrading({ symbols, market = 'domestic' }) {
+// 타임머신 직접 매매: 날짜·자금만 정해 과거로 가서 여러 종목을 골라 가며 매매
+//   왼쪽: 그날의 시장(검색·등락률), 가운데: 지금 보는 종목 차트·사건, 오른쪽: 여행 가방·주문표
+//   나가기 → 출발 화면(여행 기록장)으로. 나간 여행은 기록장에서 이어 할 수 있다
+export default function ManualTrading({ market = 'domestic' }) {
   const [view, setView] = useState(null)
   const [result, setResult] = useState(null)
-  const [qty, setQty] = useState(10)
+  const [days, setDays] = useState([]) // 달력 종목 거래일 (날짜로 이동 달력)
+  const [trips, setTrips] = useState(null) // 여행 기록장
+  const [opening, setOpening] = useState(null) // 기록장에서 여는 중인 여행 id
+  const [rows, setRows] = useState(null) // 그날의 시장
   const [playing, setPlaying] = useState(false)
   const [speed, setSpeed] = useState(SPEEDS[0].ms)
   const [msg, setMsg] = useState(null)
+  const [pending, setPending] = useState(null) // 차트를 여는 중인 종목
+  const [ordering, setOrdering] = useState(false)
   const busy = useRef(false)
   const [check, setCheck] = useState(null) // 중간 점검: { loading, review, error, trades, chart, events }
+  const money = moneyOf(market)
 
   const call = async (fn) => {
-    if (busy.current) return
+    if (busy.current) return false
     busy.current = true
     try {
       const v = await fn()
       setView(v)
       setMsg(null)
       if (v.days_left === 0) setPlaying(false)
+      return true
     } catch (e) {
       setMsg(e.message)
       setPlaying(false)
+      return false
     } finally {
       busy.current = false
     }
   }
-  const step = (days = 1) => call(() => api.tmStep(view.id, days))
-  const order = (side, n) => call(() => api.tmOrder(view.id, side, n))
+  const step = (n = 1) => call(() => api.tmStep(view.id, n))
+  const jump = (iso) => call(() => api.tmStep(view.id, 1, iso))
+  const order = async (side, qty) => {
+    setOrdering(true)
+    await call(() => api.tmOrder(view.id, side, qty, view.symbol))
+    setOrdering(false)
+  }
+  const focus = async (symbol) => {
+    if (!view || symbol === view.symbol) return
+    setPending(symbol)
+    await call(() => api.tmFocus(view.id, symbol))
+    setPending(null)
+  }
 
   // 자동 재생
   useEffect(() => {
@@ -165,14 +75,86 @@ export default function ManualTrading({ symbols, market = 'domestic' }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [playing, speed, view?.id])
 
+  // 그날의 시장: 날짜·매매·담은 종목이 바뀌면 다시 받기 (재생 중에는 가끔만)
+  const tradeCount = view?.trades.length
+  const watchKey = view?.watch.map((w) => w.symbol).join(',')
+  useEffect(() => {
+    if (!view || result) return
+    if (playing && view.days_passed % MARKET_EVERY !== 0) return
+    let alive = true
+    api.tmMarket(view.id).then((d) => alive && setRows(d.rows)).catch(() => {})
+    return () => {
+      alive = false
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view?.id, view?.date, tradeCount, watchKey, playing])
+
   const finish = async () => {
     setPlaying(false)
-    setResult(await api.tmFinish(view.id))
+    try {
+      setResult(await api.tmFinish(view.id))
+    } catch (e) {
+      setMsg(e.message)
+    }
   }
-  const restart = () => {
+  // 나가기·다시 출발: 출발 화면(기록장)으로. 여행은 저장돼 있어서 이어 할 수 있다
+  const exit = () => {
+    setPlaying(false)
     setView(null)
     setResult(null)
+    setRows(null)
     setCheck(null)
+    setMsg(null)
+  }
+
+  // 출발 화면에 있을 때 기록장 불러오기
+  useEffect(() => {
+    if (view) return
+    let alive = true
+    setTrips(null)
+    api.tmList(market).then((list) => alive && setTrips(list)).catch(() => alive && setTrips([]))
+    return () => {
+      alive = false
+    }
+  }, [view, market])
+
+  // 날짜로 이동 달력: 여행의 달력 종목 거래일
+  const calendarSymbol = view?.calendar
+  useEffect(() => {
+    if (!calendarSymbol) return
+    let alive = true
+    const load = market === 'overseas' ? api.overseasHistory(calendarSymbol) : api.history(calendarSymbol, HISTORY_FROM, today())
+    load.then((bars) => alive && setDays(bars.map((b) => b.date))).catch(() => alive && setDays([]))
+    return () => {
+      alive = false
+    }
+  }, [calendarSymbol, market])
+
+  const resume = async (id) => {
+    setOpening(id)
+    try {
+      setView(await api.tmGet(id))
+    } catch (e) {
+      setMsg(e.message)
+    } finally {
+      setOpening(null)
+    }
+  }
+  const openResult = async (id) => {
+    setOpening(id)
+    try {
+      const [v, r] = await Promise.all([api.tmGet(id), api.tmResult(id)])
+      setView(v)
+      setResult(r)
+    } catch (e) {
+      setMsg(e.message)
+    } finally {
+      setOpening(null)
+    }
+  }
+  const removeTrip = async (id) => {
+    await api.tmDelete(id)
+    setTrips((list) => (list ?? []).filter((t) => t.id !== id))
   }
   // 중간 점검: 지금 날짜까지의 매매로 복기 (그 시점 차트·매매를 같이 고정해 둔다)
   const midCheck = async () => {
@@ -187,40 +169,47 @@ export default function ManualTrading({ symbols, market = 'domestic' }) {
     }
   }
 
-  if (!view) return <Setup symbols={symbols} onStart={setView} market={market} />
-  if (result) return <Result result={result} view={view} market={market} onRestart={restart} />
+  if (!view) {
+    return (
+      <>
+        {msg && <p className="msg-err tt-msg" role="alert">{msg}</p>}
+        <TravelSetup
+          market={market}
+          onStart={setView}
+          trips={trips}
+          busyId={opening}
+          onResume={resume}
+          onResult={openResult}
+          onDelete={removeTrip}
+        />
+      </>
+    )
+  }
+  if (result) return <TravelResult result={result} view={view} market={market} onRestart={exit} />
 
-  const a = view.account
-  const maxBuy = Math.floor(a.cash / (view.price * (market === 'overseas' ? 1.0025 : 1.00015)))
-  const points = view.trades.map((t) => ({ date: t.date, side: t.side, price: t.price }))
-  const money = (value) => market === 'overseas' ? usd(value) : fmtWon(value)
+  const points = view.trades
+    .filter((t) => !t.symbol || t.symbol === view.symbol)
+    .map((t) => ({ date: t.date, side: t.side, price: t.price }))
+  const synthetic = view.source === 'synthetic'
+  const tradingSet = new Set(days)
 
   return (
-    <div className="tm-play">
-      <div className="tm-bar">
-        <div>
-          <span className="tm-date num">{view.date}</span>
-          <span className="muted">
-            {' '}
-            {view.name} · D+{view.days_passed} · 남은 거래일 {view.days_left}
-          </span>
-        </div>
-        <div className="tm-controls">
-          <button className="btn" onClick={() => setPlaying((p) => !p)} disabled={view.days_left === 0}>
-            {playing ? '⏸ 일시정지' : '▶ 재생'}
-          </button>
-          <select value={speed} onChange={(e) => setSpeed(Number(e.target.value))}>
-            {SPEEDS.map((s) => <option key={s.ms} value={s.ms}>{s.label}</option>)}
-          </select>
-          <button className="btn" onClick={() => step(1)} disabled={playing || view.days_left === 0}>다음 날 ›</button>
-          <button className="btn" onClick={() => step(5)} disabled={playing || view.days_left === 0}>+5일 »</button>
-          <button className="btn tm-check-btn" onClick={midCheck} disabled={check?.loading}>
-            <ClipboardCheck size={15} aria-hidden="true" />
-            중간 점검
-          </button>
-          <button className="btn btn-primary" onClick={finish}>종료하고 결과 보기</button>
-        </div>
-      </div>
+    <div className="tt-play">
+      <TravelConsole
+        view={view}
+        playing={playing}
+        onTogglePlay={() => setPlaying((p) => !p)}
+        speed={speed}
+        onSpeed={setSpeed}
+        onStep={step}
+        onJump={jump}
+        tradingDays={tradingSet}
+        onCheck={midCheck}
+        checking={check?.loading}
+        onFinish={finish}
+        onExit={exit}
+      />
+      {msg && <p className="msg-err tt-msg" role="alert">{msg}</p>}
 
       <ReviewModal open={Boolean(check)} loading={check?.loading} error={check?.error} onClose={() => setCheck(null)}>
         {check?.review && (
@@ -238,71 +227,34 @@ export default function ManualTrading({ symbols, market = 'domestic' }) {
         )}
       </ReviewModal>
 
-      <div className="tm-grid">
-        <section className="card">
-          <DailyChart rows={view.chart} points={points} anomalies={view.anomalies} events={view.events} />
-          <MarketEvents events={view.events} currentDate={view.date} />
-        </section>
+      <div className="tt-grid">
+        <MarketPanel rows={rows} date={view.date} focus={view.symbol} pending={pending} market={market} onFocus={focus} />
 
-        <div className="tm-side">
-          <section className="card">
-            <div className="card-head">
-              <h2>내 계좌</h2>
-              <b className={`num ${pctClass(a.return_pct)}`}>{fmtPct(a.return_pct)}</b>
-            </div>
-            <div className="kv">
-              <span>평가 자산</span><b className="num">{money(a.equity)}</b>
-              <span>현금</span><b className="num">{money(a.cash)}</b>
-              <span>보유</span>
-              <b className="num">
-                {a.qty}주 {a.qty > 0 && <small className={pctClass(a.unrealized_pct)}>({fmtPct(a.unrealized_pct)})</small>}
-              </b>
-              <span>평균 단가</span><b className="num">{a.qty ? money(a.avg_price) : '-'}</b>
-              <span>오늘 종가</span><b className="num">{money(view.price)}</b>
-            </div>
-          </section>
-
-          <section className="card">
-            <div className="card-head">
-              <h2>주문</h2>
-              <span className="muted small">오늘 종가로 체결</span>
-            </div>
-            <div className="order-box">
-              <input type="number" min={1} value={qty} onChange={(e) => setQty(Number(e.target.value))} />
-              <button className="btn btn-buy" onClick={() => order('buy', qty)}>매수</button>
-              <button className="btn btn-sell" onClick={() => order('sell', qty)}>매도</button>
-            </div>
-            <div className="order-box">
-              <button className="btn btn-ghost" onClick={() => maxBuy > 0 && order('buy', maxBuy)}>최대 매수 ({fmtNum(maxBuy)}주)</button>
-              <button className="btn btn-ghost" onClick={() => a.qty > 0 && order('sell', a.qty)}>전량 매도</button>
-            </div>
-            {msg && <p className="msg-err">{msg}</p>}
-          </section>
-
-          <section className="card">
-            <div className="card-head">
-              <h2>매매 기록</h2>
-            </div>
-            {view.trades.length === 0 ? (
-              <p className="empty">아직 매매 기록이 없어요</p>
-            ) : (
-              <div className="scroll">
-                <table className="table">
-                  <tbody>
-                    {[...view.trades].reverse().map((t, i) => (
-                      <tr key={i}>
-                        <td className="muted num">{t.date}</td>
-                        <td className={t.side === 'buy' ? 'up' : 'down'}>{t.side === 'buy' ? '매수' : '매도'}</td>
-                        <td className="r num">{t.quantity}주</td>
-                        <td className="r num">{money(t.price)}</td>
-                        <td className={`r num ${pctClass(t.return_pct)}`}>{t.return_pct == null ? '' : fmtPct(t.return_pct)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+        <div className="tt-center">
+          <section className="card tt-stage">
+            <header className="tt-stage-head">
+              <div>
+                <h2>{view.name}</h2>
+                <span className="muted small">
+                  {view.symbol}
+                  {synthetic && <span className="tt-badge warn" title="실제 일봉을 받지 못해 교육용 가상 일봉으로 보여 줘요">가상 일봉</span>}
+                  {!view.tradable && <span className="tt-badge">오늘 거래 없음</span>}
+                </span>
               </div>
-            )}
+              <div className="tt-stage-price">
+                <b className="num">{money(view.price)}</b>
+                <span className={`tt-pill num ${pctClass(view.change_pct)}`}>{fmtPct(view.change_pct)}</span>
+              </div>
+            </header>
+            <DailyChart rows={view.chart} points={points} anomalies={view.anomalies} events={view.events} />
+            <MarketEvents events={view.events} currentDate={view.date} />
           </section>
+          <TravelLog trades={view.trades} market={market} onFocus={focus} />
+        </div>
+
+        <div className="tt-side">
+          <TravelBag account={view.account} focus={view.symbol} market={market} onFocus={focus} />
+          <OrderTicket view={view} market={market} busy={ordering} onOrder={order} />
         </div>
       </div>
     </div>

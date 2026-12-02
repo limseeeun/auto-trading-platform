@@ -2,7 +2,7 @@
 
 from datetime import date, timedelta
 
-from app.timemachine.review import ReviewConfig, review
+from app.timemachine.review import ReviewConfig, review, review_portfolio
 
 
 def make_bars(closes, start=date(2024, 1, 1)):
@@ -126,3 +126,30 @@ def test_summary_and_custom_config():
     assert {x["rule"]: x["count"] for x in r["rules"]}["news_chase"] == 0
     loose = review(trades, bars, cfg=ReviewConfig(stop_loss_pct=15, concentration_pct=95))
     assert set(rules_of(loose)) == {"chase_buy"}
+
+
+def test_portfolio_review_tags_symbols_and_keeps_trade_index():
+    a = make_bars(flat_then([10000] * 10))
+    b = make_bars(flat_then([10000, 10500, 11000, 11500, 12000, 12500, 12500, 12500, 12500, 12500]))
+    day = a[-5]["date"]
+    trades = [
+        {**buy(a[-8]["date"], 100, 10000), "symbol": "A"},  # 총자산 10%
+        {**buy(day, 300, 12500), "symbol": "B"},  # 5거래일 +25% 뒤 매수 → 추격 매수, 37.5%
+    ]
+    r = review_portfolio(trades, {"A": a, "B": b}, initial_cash=10_000_000, names={"A": "에이", "B": "비"})
+    chase = [f for f in r["findings"] if f["rule"] == "chase_buy"]
+    assert chase and chase[0]["symbol"] == "B" and chase[0]["name"] == "비" and chase[0]["trade_index"] == 1
+    assert "over_concentration" not in rules_of(r)
+    assert [s["symbol"] for s in r["symbols"]] == ["A", "B"]
+
+
+def test_portfolio_concentration_counts_other_holdings():
+    a = make_bars(flat_then([10000] * 10))
+    b = make_bars(flat_then([10000] * 10))
+    trades = [
+        {**buy(a[-9]["date"], 500, 10000), "symbol": "A"},  # 50%
+        {**buy(a[-8]["date"], 400, 10000), "symbol": "B"},  # 400만 / 총자산 1,000만 = 40% (보유 A 포함)
+    ]
+    r = review_portfolio(trades, {"A": a, "B": b}, initial_cash=10_000_000)
+    hits = [f for f in r["findings"] if f["rule"] == "over_concentration"]
+    assert [f["symbol"] for f in hits] == ["A"]

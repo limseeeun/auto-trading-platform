@@ -280,7 +280,13 @@ def review(
         + news_chases(trades, bars, events or [], cfg)
         + over_concentrations(trades, bars, initial_cash, cfg)
     )
-    findings.sort(key=lambda f: (f.date, list(RULES).index(f.rule)))
+    return _report(trades, [(f, {}) for f in findings], cfg)
+
+
+def _report(trades: list[dict], tagged: list[tuple[Finding, dict]], cfg: ReviewConfig) -> dict:
+    """지적 사항 목록으로 점수·요약을 만든다. tagged: (지적 사항, 응답에 덧붙일 값)"""
+    tagged.sort(key=lambda x: (x[0].date, list(RULES).index(x[0].rule)))
+    findings = [f for f, _ in tagged]
     buys = [t for t in trades if t["side"] == "buy"]
     flagged_buys = {
         f.trade_index for f in findings if f.trade_index is not None and trades[f.trade_index]["side"] == "buy"
@@ -311,7 +317,97 @@ def review(
             ),
         },
         "rules": by_rule,
-        "findings": [f.to_dict() for f in findings],
+        "findings": [{**f.to_dict(), **extra} for f, extra in tagged],
         "config": asdict(cfg),
         "disclaimer": "교육용 분석이에요. 규칙에 걸렸다고 틀린 매매라는 뜻은 아니고, 돌아볼 지점이라는 뜻이에요.",
     }
+
+
+# ---------- 여러 종목 세션 ----------
+def _portfolio_concentrations(
+    trades: list[dict], book: dict[str, list[dict]], initial_cash: float, cfg: ReviewConfig
+) -> list[Finding]:
+    """자금 과도 집중 (여러 종목): 매수 직전 총자산 = 현금 + 보유 종목을 그날 종가로 평가"""
+    found = []
+    cash = float(initial_cash)
+    held: dict[str, int] = {}
+    fee = FEE_PCT / 100
+
+    def close_on(sym: str, day: str, fallback: float) -> float:
+        bars = book.get(sym) or []
+        px = fallback
+        for b in bars:
+            if b["date"] > day:
+                break
+            px = b["close"]
+        return px
+
+    last_price: dict[str, float] = {}
+    for k, t in enumerate(trades):
+        sym = t.get("symbol", "")
+        amount = t["quantity"] * t["price"]
+        last_price[sym] = t["price"]
+        if t["side"] == "buy":
+            equity = cash + sum(q * close_on(s, t["date"], last_price.get(s, 0)) for s, q in held.items() if q)
+            share = amount * (1 + fee) / equity * 100 if equity > 0 else 0
+            if share >= cfg.concentration_pct:
+                found.append(
+                    Finding(
+                        "over_concentration",
+                        t["date"],
+                        "high" if share >= 90 else "medium",
+                        f"한 번에 총자산의 {share:.0f}%를 매수했어요",
+                        k,
+                        {"share_pct": round(share, 1), "amount": round(amount)},
+                    )
+                )
+            cash -= amount * (1 + fee)
+            held[sym] = held.get(sym, 0) + t["quantity"]
+        else:
+            cash += amount * (1 - fee)
+            held[sym] = held.get(sym, 0) - t["quantity"]
+    return found
+
+
+def review_portfolio(
+    trades: list[dict],
+    book: dict[str, list[dict]],
+    events: dict[str, list[dict]] | None = None,
+    initial_cash: float = 10_000_000,
+    end_date: str | None = None,
+    cfg: ReviewConfig | None = None,
+    names: dict[str, str] | None = None,
+) -> dict:
+    """여러 종목을 매매한 세션의 복기. 종목별로 규칙 1~3을 돌리고, 자금 집중은 계좌 전체로 본다.
+
+    trades: 세션 매매 기록 (각 매매에 symbol), book: {종목: 일봉}, events: {종목: 사건}
+    지적 사항마다 symbol·name을 붙이고 trade_index는 세션 전체 매매 기록 기준이다.
+    """
+    cfg = cfg or ReviewConfig()
+    events = events or {}
+    names = names or {}
+    tagged: list[tuple[Finding, dict]] = []
+    symbols = list(dict.fromkeys(t["symbol"] for t in trades))
+    for sym in symbols:
+        idx = [k for k, t in enumerate(trades) if t["symbol"] == sym]
+        sub = [trades[k] for k in idx]
+        bars = [b for b in book.get(sym, []) if not end_date or b["date"] <= end_date]
+        if not bars:
+            continue
+        closes = np.array([b["close"] for b in bars], dtype=float)
+        rsi = compute("RSI", closes, 14)
+        found = (
+            chase_buys(sub, bars, rsi, cfg)
+            + ignored_stop_losses(sub, bars, len(bars) - 1, cfg)
+            + news_chases(sub, bars, events.get(sym, []), cfg)
+        )
+        for f in found:
+            if f.trade_index is not None:
+                f.trade_index = idx[f.trade_index]
+            tagged.append((f, {"symbol": sym, "name": names.get(sym, sym)}))
+    for f in _portfolio_concentrations(trades, book, initial_cash, cfg):
+        sym = trades[f.trade_index]["symbol"]
+        tagged.append((f, {"symbol": sym, "name": names.get(sym, sym)}))
+    result = _report(trades, tagged, cfg)
+    result["symbols"] = [{"symbol": s, "name": names.get(s, s)} for s in symbols]
+    return result
