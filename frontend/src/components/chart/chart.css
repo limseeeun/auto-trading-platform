@@ -1,0 +1,92 @@
+/* 일봉 차트 공용: 보조지표 고르기, 아래 칸 구분선, 크게 보기 창
+   색·크기·간격은 디자인 토큰 (docs/design-guide.md). 차트 선 색은 indicators.js COLORS */
+
+.tv-chart.is-compact .tv-canvas { cursor: zoom-in; }
+.tv-canvas { position: relative; }
+.tv-chart .tv-legend { position: static; min-height: 26px; padding: 4px 150px 4px 2px; row-gap: 2px; } /* 차트 위를 가리지 않게 위쪽 줄로 */
+
+/* 오른쪽 위 도구: 지표 · 처음 보기 · 크게 보기 */
+.ci-tools { position: absolute; top: 0; right: 0; z-index: 4; display: flex; gap: 4px; }
+.ci-tool {
+  display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 8px;
+  border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--card-2); color: var(--text-sub);
+  font: inherit; font-size: var(--fs-xs); cursor: pointer;
+}
+.ci-tool:hover, .ci-tool.is-on { border-color: var(--accent); color: var(--accent-text); }
+.ci-tool b { color: var(--accent-text); }
+
+.ci-picker { position: relative; }
+.ci-menu {
+  position: absolute; top: calc(100% + 6px); right: 0; z-index: 30; width: 300px; max-height: 420px; overflow-y: auto;
+  padding: var(--space-2); background: var(--card); border: 1px solid var(--line-strong); border-radius: var(--radius);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, .35); animation: slideIn var(--dur) var(--ease);
+}
+.ci-group + .ci-group { margin-top: var(--space-2); padding-top: var(--space-2); border-top: 1px solid var(--line-soft); }
+.ci-group-title { display: block; padding: 2px 6px 4px; color: var(--muted); font-size: var(--fs-xs); font-weight: 700; }
+.ci-item {
+  width: 100%; display: grid; grid-template-columns: 16px 10px 1fr; align-items: start; gap: 8px; text-align: left;
+  padding: 6px; border: none; border-radius: var(--radius-sm); background: none; color: var(--text); font: inherit; cursor: pointer;
+}
+.ci-item:hover { background: var(--card-2); }
+.ci-check {
+  display: inline-grid; place-items: center; width: 16px; height: 16px; margin-top: 1px;
+  border: 1px solid var(--line-strong); border-radius: 4px; color: #fff;
+}
+.ci-item.is-on .ci-check { background: var(--accent); border-color: var(--accent); }
+.ci-swatch { width: 10px; height: 3px; margin-top: 8px; border-radius: 2px; }
+.ci-item-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.ci-item-text b { font-size: var(--fs-sm); }
+.ci-item-text small { color: var(--muted); font-size: var(--fs-xs); line-height: 1.4; }
+.ci-menu-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); margin-top: var(--space-2); padding: 6px 6px 2px; border-top: 1px solid var(--line-soft); font-size: var(--fs-xs); }
+
+/* 아래 칸: 따로 축을 가진 작은 차트 (위 칸과 경계선) + 이름·값 */
+.ci-pane { position: relative; border-top: 1px solid var(--line); }
+.ci-pane-label {
+  position: absolute; top: 3px; left: 6px; z-index: 2; display: inline-flex; gap: 6px; pointer-events: none;
+  font-size: var(--fs-xs); color: var(--text-sub); background: color-mix(in srgb, var(--card) 85%, transparent); padding: 0 4px; border-radius: 4px;
+}
+
+/* 크게 보기 창 */
+.ci-modal {
+  position: fixed; inset: 0; z-index: 1100; display: grid; place-items: center; padding: var(--space-5);
+  background: rgba(5, 8, 12, .72); backdrop-filter: blur(3px); animation: slideIn var(--dur) var(--ease);
+}
+.ci-modal-panel {
+  width: min(1400px, 100%); height: 100%; display: flex; flex-direction: column;
+  background: var(--card); border: 1px solid var(--line-strong); border-radius: var(--radius-lg); box-shadow: 0 24px 60px rgba(0, 0, 0, .45);
+}
+.ci-modal-head { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--line); }
+.ci-modal-head b { font-size: var(--fs-lg); }
+.ci-modal-head .ci-tool { margin-left: auto; }
+.ci-modal-body { flex: 1; min-height: 0; padding: var(--space-3) var(--space-4) var(--space-4); overflow: auto; }
+.tv-chart.is-expanded .tv-legend { font-size: var(--fs-sm); }
+
+:root[data-theme='light'] .ci-modal { background: rgba(30, 40, 60, .35); }
+@media (max-width: 700px) {
+  .ci-modal { padding: 0; }
+  .ci-modal-panel { border-radius: 0; }
+  .ci-modal-head .muted { display: none; }
+  .tv-chart .tv-legend { padding-right: 2px; padding-top: 32px; }
+}
+
+/* 지표 설정 (톱니바퀴) */
+.ci-row-main { display: flex; align-items: flex-start; gap: 2px; }
+.ci-row-main .ci-item { flex: 1; }
+.ci-gear {
+  flex: none; display: inline-grid; place-items: center; width: 28px; height: 28px; margin-top: 3px;
+  border: 1px solid transparent; border-radius: var(--radius-sm); background: none; color: var(--muted); cursor: pointer;
+}
+.ci-gear:hover, .ci-gear.is-on { color: var(--accent-text); border-color: var(--line); background: var(--card-2); }
+.ci-row.is-editing { background: var(--card-2); border-radius: var(--radius-sm); }
+.ci-changed {
+  margin-left: 6px; padding: 0 5px; border-radius: var(--radius-pill); background: var(--accent-soft); color: var(--accent-text);
+  font-size: 10px; font-style: normal; font-weight: 700; vertical-align: 1px;
+}
+.ci-params { padding: 2px 8px 8px 30px; display: flex; flex-direction: column; gap: 6px; }
+.ci-params-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 8px; }
+.ci-params label { display: flex; flex-direction: column; gap: 2px; font-size: var(--fs-xs); color: var(--muted); }
+.ci-params input { width: 100%; padding: 4px 6px; font-size: var(--fs-sm); }
+.ci-params label.has-error input { border-color: var(--up); }
+.ci-params-err { margin: 0; color: var(--up); font-size: var(--fs-xs); }
+.ci-params .btn-ghost { align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; }
+.ci-menu { width: 320px; max-height: 480px; }
