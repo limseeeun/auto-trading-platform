@@ -39,6 +39,7 @@ def init_db(retries: int = 30, delay: float = 2.0) -> None:
     from app.overseas import models as _o  # noqa: F401
     from app.price_alerts import models as _p  # noqa: F401
     from app.strategy import models  # noqa: F401
+    from app.timemachine import models as _tm  # noqa: F401 - 타임머신 여행 기록
     from app.trading import models as _t  # noqa: F401
 
     for i in range(retries):

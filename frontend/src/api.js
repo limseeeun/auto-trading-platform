@@ -230,10 +230,29 @@ export const api = {
   historySymbols: () => request('/history/symbols'),
   backtestPresets: () => request('/backtest/presets'),
   backtest: (body) => request('/backtest', { method: 'POST', body: JSON.stringify(body) }),
+  // 같은 종목·기간에 전략 라이브러리 전체를 돌려 비교
+  backtestCompare: (body) => request('/backtest/compare', { method: 'POST', body: JSON.stringify(body) }),
   tmCreate: (body) => request('/timemachine/sessions', { method: 'POST', body: JSON.stringify(body) }),
-  tmStep: (id, days = 1) => request(`/timemachine/sessions/${id}/step`, { method: 'POST', body: JSON.stringify({ days }) }),
-  tmOrder: (id, side, quantity) =>
-    request(`/timemachine/sessions/${id}/order`, { method: 'POST', body: JSON.stringify({ side, quantity }) }),
+  // 여행 기록장: 내 여행 목록(최근 것부터), 이어 하기, 끝낸 여행 결과, 지우기
+  tmList: (market) => request(`/timemachine/sessions${market ? `?market=${market}` : ''}`),
+  tmGet: (id) => request(`/timemachine/sessions/${id}`),
+  tmResult: (id) => request(`/timemachine/sessions/${id}/result`),
+  tmDelete: (id) => request(`/timemachine/sessions/${id}`, { method: 'DELETE' }),
+  // toDate(YYYY-MM-DD)를 주면 달력에서 고른 날짜까지 한 번에 이동
+  tmStep: (id, days = 1, toDate) =>
+    request(`/timemachine/sessions/${id}/step`, { method: 'POST', body: JSON.stringify(toDate ? { to_date: toDate } : { days }) }),
+  // symbol을 비우면 지금 보는 종목
+  tmOrder: (id, side, quantity, symbol) =>
+    request(`/timemachine/sessions/${id}/order`, {
+      method: 'POST', body: JSON.stringify(symbol ? { side, quantity, symbol } : { side, quantity }),
+    }),
+  // 다른 종목 보기 (그날까지의 일봉으로 차트·주문 대상 변경)
+  tmFocus: (id, symbol) =>
+    request(`/timemachine/sessions/${id}/focus`, { method: 'POST', body: JSON.stringify({ symbol }) }),
+  tmUnwatch: (id, symbol) =>
+    request(`/timemachine/sessions/${id}/watch/${encodeURIComponent(symbol)}`, { method: 'DELETE' }),
+  // 그날의 시장: 담은·보유·과거 시세가 있는 종목을 그날 기준으로 요약
+  tmMarket: (id) => request(`/timemachine/sessions/${id}/market`),
   tmFinish: (id) => request(`/timemachine/sessions/${id}/finish`, { method: 'POST' }),
   // 거래 복기 리포트 (진행 중 세션은 지금 날짜까지). 기준값은 있을 때만 쿼리로 보낸다
   tmReview: (id, { stopLossPct, concentrationPct } = {}) => {

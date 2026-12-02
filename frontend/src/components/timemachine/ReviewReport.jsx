@@ -81,6 +81,7 @@ function Timeline({ items, focusKey, onSelect, money }) {
               <span className="num rr-item-date">{f.date}</span>
               <span className={`rr-badge rr-badge-${f.severity}`}>심각도 {severityLabel(f.severity)}</span>
               <b>{f.title}</b>
+              {f.name && <span className="rr-symbol">{f.name}</span>}
             </span>
             <span className="rr-item-msg">{f.message}</span>
             <span className="rr-item-trade">
@@ -156,16 +157,27 @@ export default function ReviewReport({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
   const [focus, setFocus] = useState(null) // { key, date }
+  const [chartSym, setChartSym] = useState(null) // 여러 종목 세션: 차트에 보여 줄 종목
   const chartRef = useRef(null)
 
   useEffect(() => {
     setCurrent(review)
     setFocus(null)
+    setChartSym(null)
   }, [review])
 
   const money = moneyFormatter(isOverseas({ market, currency }))
   const items = useMemo(() => linkFindings(current?.findings, trades), [current, trades])
-  const marks = useMemo(() => findingMarks(current?.findings), [current])
+  // 여러 종목 세션이면 응답의 charts·events를 종목별로 쓰고, 아니면 넘겨받은 chart·events
+  const symbolTabs = current?.charts ? current.symbols ?? [] : []
+  const shownSym = chartSym ?? symbolTabs[0]?.symbol ?? null
+  const chartRows = (shownSym && current?.charts?.[shownSym]) || chart
+  const chartEvents = (shownSym && current?.events?.[shownSym]) || events
+  const ofShown = (x) => !shownSym || !x.symbol || x.symbol === shownSym
+  const marks = useMemo(
+    () => findingMarks((current?.findings ?? []).filter((f) => !shownSym || !f.symbol || f.symbol === shownSym)),
+    [current, shownSym],
+  )
   const state = reviewState(current)
 
   const reanalyze = async (values) => {
@@ -183,6 +195,7 @@ export default function ReviewReport({
 
   const select = (f) => {
     setFocus((prev) => (prev?.key === f.key ? null : { key: f.key, date: f.date }))
+    if (f.symbol && current?.charts?.[f.symbol]) setChartSym(f.symbol)
     chartRef.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' })
   }
 
@@ -237,12 +250,28 @@ export default function ReviewReport({
                 지적 사항 <span className="num">{items.length}</span>건
                 <span className="muted small"> · 항목을 누르면 차트에서 그 날짜를 보여 줘요</span>
               </h4>
-              {chart.length > 0 && (
+              {symbolTabs.length > 1 && (
+                <div className="rr-symbols" role="tablist" aria-label="차트 종목">
+                  {symbolTabs.map((x) => (
+                    <button
+                      key={x.symbol}
+                      type="button"
+                      role="tab"
+                      aria-selected={x.symbol === shownSym}
+                      className={x.symbol === shownSym ? 'is-on' : ''}
+                      onClick={() => setChartSym(x.symbol)}
+                    >
+                      {x.name}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {chartRows.length > 0 && (
                 <div ref={chartRef} className="rr-chart">
                   <DailyChart
-                    rows={chart}
-                    points={trades.map((t) => ({ date: t.date, side: t.side, price: t.price }))}
-                    events={events}
+                    rows={chartRows}
+                    points={trades.filter(ofShown).map((t) => ({ date: t.date, side: t.side, price: t.price }))}
+                    events={chartEvents}
                     marks={marks}
                     focusDate={focus?.date ?? null}
                     height={240}
