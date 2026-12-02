@@ -160,7 +160,7 @@ export default function StockDetail({ symbol, info, watched, onToggleWatch, sour
         </p>
       ) : (
         <>
-          <TvChart bars={bars} kind={kind} days={RANGES.find((r) => r.key === range).days} />
+          <TvChart bars={bars} kind={kind} days={RANGES.find((r) => r.key === range).days} title={`${info.name} (${symbol}) 일봉`} />
         </>
       )}
 

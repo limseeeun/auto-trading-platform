@@ -185,7 +185,7 @@ export default function OverseasPractice({ alerts = [] }) {
           <div className="card-head chart-head"><span className="muted small">일봉 차트 {periodReturn != null && <>· 기간 수익률 <b className={pctClass(periodReturn)}>{fmtPct(periodReturn)}</b></>}</span><div className="chart-tools"><div className="seg small-seg"><button className={chartKind === 'line' ? 'on' : ''} onClick={() => setChartKind('line')}>선</button><button className={chartKind === 'candle' ? 'on' : ''} onClick={() => setChartKind('candle')}>캔들</button></div><div className="seg small-seg">{RANGES.map((item) => <button key={item.key} className={range === item.key ? 'on' : ''} onClick={() => setRange(item.key)}>{item.label}</button>)}</div></div></div>
           <div className="overseas-chart">
             {chart.length ? (
-              <TvChart bars={chart} kind={chartKind} days={RANGES.find((item) => item.key === range).days} />
+              <TvChart bars={chart} kind={chartKind} days={RANGES.find((item) => item.key === range).days} title={`${stock?.name ?? symbol} (${symbol}) 일봉`} decimals={2} />
             ) : <p className="empty">일봉 차트를 불러오는 중입니다.</p>}
           </div>
         </section>
