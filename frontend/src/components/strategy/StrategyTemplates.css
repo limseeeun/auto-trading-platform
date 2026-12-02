@@ -1,0 +1,50 @@
+/* 자동매매 전략 템플릿 (모의투자·실거래 자동매매 탭, 실거래 메뉴 전략 화면)
+   백테스트 전략 라이브러리(timemachine/Backtest.css)와 같은 모양. 색·간격은 디자인 토큰 */
+
+.st-box { display: flex; flex-direction: column; gap: var(--space-2); margin-bottom: var(--space-3); padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius); background: var(--card-2); }
+.st-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2); flex-wrap: wrap; }
+.st-head b { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-md); }
+.st-note { margin: 0; padding: 6px 10px; border-radius: var(--radius-sm); background: var(--accent-soft); color: var(--text-sub); font-size: var(--fs-xs); line-height: 1.5; }
+.st-note b { color: var(--accent-text); }
+
+.st-filters { display: flex; gap: 4px; flex-wrap: wrap; }
+.st-filters button {
+  border: 1px solid var(--line); background: var(--card); color: var(--text-sub); font: inherit; font-size: var(--fs-xs);
+  padding: 3px 10px; border-radius: var(--radius-pill); cursor: pointer;
+}
+.st-filters button.is-on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-text); font-weight: 700; }
+
+.st-list { list-style: none; margin: 0; padding: 0 2px 0 0; display: flex; flex-direction: column; gap: 6px; max-height: 420px; overflow-y: auto; }
+.st-card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius-md); transition: border-color var(--dur) var(--ease); }
+.st-card:hover { border-color: var(--line-strong); }
+.st-card.is-on { border-color: var(--accent); box-shadow: inset 3px 0 var(--accent); }
+.st-card-btn {
+  width: 100%; display: flex; flex-direction: column; gap: 3px; text-align: left; font: inherit; color: var(--text);
+  padding: var(--space-2) var(--space-3); background: none; border: none; cursor: pointer;
+}
+.st-card-btn b { font-size: var(--fs-sm); }
+.st-summary { color: var(--muted); font-size: var(--fs-xs); line-height: 1.45; }
+.st-card-top { display: flex; align-items: center; gap: var(--space-2); }
+.st-cat { padding: 0 7px; border-radius: var(--radius-pill); background: var(--card-3); color: var(--text-sub); font-size: 10px; font-weight: 700; line-height: 18px; }
+.st-cat.trend { background: var(--accent-soft); color: var(--accent-text); }
+.st-cat.reversal { background: var(--down-soft); color: var(--down); }
+.st-cat.breakout { background: var(--warn-soft); color: var(--warn); }
+.st-level { display: inline-flex; align-items: center; gap: 3px; color: var(--muted); font-size: 10px; }
+.st-level i { width: 5px; height: 5px; border-radius: 50%; background: var(--line-strong); }
+.st-level i.on { background: var(--gold); }
+
+.st-more { display: flex; flex-direction: column; gap: 6px; padding: 0 var(--space-3) var(--space-3); font-size: var(--fs-xs); color: var(--text-sub); line-height: 1.55; animation: slideIn var(--dur) var(--ease); }
+.st-more h4 { display: inline-flex; align-items: center; gap: 5px; margin: 2px 0 0; font-size: var(--fs-xs); color: var(--accent-text); }
+.st-more ol { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 2px; }
+.st-rules { display: flex; flex-direction: column; gap: 3px; padding: 6px 8px; border-radius: var(--radius-sm); background: var(--card-2); font-family: inherit; }
+.st-rules span { display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; color: var(--text); }
+.st-rules em { flex: none; min-width: 52px; font-style: normal; font-weight: 700; color: var(--muted); }
+.st-rules em.up { color: var(--up); }
+.st-rules em.down { color: var(--down); }
+.st-fit { margin: 0; }
+.st-fit svg { vertical-align: -2px; color: var(--ok); }
+.st-fit.weak svg { color: var(--warn); }
+.st-fit b { color: var(--text); margin-right: 3px; }
+.st-warn { margin: 0; padding: 6px 8px; border-radius: var(--radius-sm); background: var(--warn-soft); color: var(--warn); }
+.st-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
+.st-actions .btn { font-size: var(--fs-xs); padding: 5px 10px; }

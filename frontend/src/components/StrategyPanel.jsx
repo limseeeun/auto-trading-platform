@@ -1,16 +1,16 @@
 import { useEffect, useState } from 'react'
 import { OctagonX } from 'lucide-react'
 import { api } from '../api.js'
-import { canUseExit, conditionLabel, exitLabel, PRESETS, toStrategyPayload } from '../format.js'
+import { canUseExit, conditionLabel, exitLabel, toStrategyPayload } from '../format.js'
 import { ConditionList, emptyCond, signalCond } from './ConditionEditor.jsx'
 import { usePolling } from '../hooks.js'
 import { useKillSwitch } from './common/killSwitch.js'
 import { apiErrorText } from './common/orderErrors.js'
+import StrategyTemplates from './strategy/StrategyTemplates.jsx'
+import { templateForm, templatePair } from './strategy/liveTemplates.js'
 import './StrategyPanel.css'
 
 const KILL_SWITCH_LOCK = '긴급 정지 중이라 전략을 켤 수 없어요. 화면 위 띠에서 해제한 뒤 켜세요'
-
-const PRESET_HELP = ['presetRsiBuy', 'presetGoldenCross', 'presetBollingerBuy', 'presetRsiSell', 'presetDeadCross']
 
 // fixedSymbol: 선택한 종목에만 등록 (주문 영역의 자동매매 탭)
 // fixedAccount: 주문 계좌를 고정 ('paper' 가상계좌 | 'kiwoom' 키움 실거래) → 계좌 선택 칸을 숨김
@@ -29,7 +29,36 @@ export default function StrategyPanel({ symbols, selected, beginner = false, fix
     if (fixedAccount) setForm((f) => ({ ...f, account: fixedAccount }))
   }, [fixedAccount])
 
-  const applyPreset = (p) => set({ name: p.name, side: p.side, conditions: p.conditions.map((c) => ({ ...emptyCond(), ...c })), symbol: selected })
+  const [pairBusy, setPairBusy] = useState(false)
+
+  // 템플릿 조건을 아래 폼에 불러오기 (고쳐서 등록)
+  const loadTemplate = (t, side) => {
+    const next = templateForm(t, side, form.account)
+    set({ ...next, conditions: next.conditions.map((c) => ({ ...emptyCond(), ...c })), symbol: selected })
+    setMsg({ ok: true, text: `'${t.name}' ${side === 'buy' ? '매수' : '매도'} 조건을 아래 칸에 불러왔어요. 고친 뒤 '전략 등록'을 누르세요.` })
+  }
+
+  // 템플릿을 매수·매도 한 쌍으로 바로 등록 (수량·쿨다운·계좌는 아래 칸 값)
+  const registerPair = async (t) => {
+    if (killSwitch.active) return setMsg({ ok: false, text: KILL_SWITCH_LOCK })
+    setPairBusy(true)
+    const [buy, sell] = templatePair(t, { ...form, symbol: fixedSymbol ? selected : form.symbol })
+    try {
+      await api.createStrategy(buy)
+    } catch (err) {
+      setPairBusy(false)
+      return setMsg({ ok: false, text: `등록 실패: ${apiErrorText(err)}` })
+    }
+    try {
+      await api.createStrategy(sell)
+      setMsg({ ok: true, text: `'${t.name}' 매수·매도 전략 2개를 등록했어요. ${buy.account === 'kiwoom' ? '조건을 만족하면 키움 계좌로 실제 주문해요.' : '조건을 만족하면 자동으로 모의 주문해요.'}` })
+    } catch (err) {
+      setMsg({ ok: false, text: `매수 전략만 등록됐어요. 매도 전략 등록 실패: ${apiErrorText(err)} (목록에서 매수 전략을 끄거나 매도 조건을 불러와 다시 등록하세요)` })
+    } finally {
+      setPairBusy(false)
+      refresh()
+    }
+  }
 
   const submit = async (e) => {
     e.preventDefault()
@@ -80,12 +109,14 @@ export default function StrategyPanel({ symbols, selected, beginner = false, fix
         )}
       </div>
 
-      <div className="presets">
-        <span className="muted">{beginner ? '쉬운 전략 선택' : '빠른 선택'}</span>
-        {PRESETS.map((p, i) => (
-          <button key={p.name} className="btn btn-ghost" data-explain={beginner ? PRESET_HELP[i] : undefined} onClick={() => applyPreset(p)}>{p.name}</button>
-        ))}
-      </div>
+      <StrategyTemplates
+        account={fixedAccount ?? form.account}
+        beginner={beginner}
+        disabled={disabled}
+        busy={pairBusy}
+        onPair={registerPair}
+        onLoad={loadTemplate}
+      />
 
       <form className="strategy-form" onSubmit={submit}>
         <div className="form-grid">
